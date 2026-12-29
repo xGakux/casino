@@ -93,14 +93,59 @@ export function getRoomIdFromUrl(): string | null {
 export function setRoomIdInUrl(roomId: string): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
+  if (url.searchParams.get('room') === roomId) return;
   url.searchParams.set('room', roomId);
   window.history.replaceState({}, '', url.toString());
+}
+
+const VALID_VIEWS = new Set(['lobby', 'poker', 'daifugo', 'blackjack', 'baccarat']);
+const VIEW_STORAGE_KEY = 'neon_lounge_active_view_v1';
+
+export function loadActiveView(): 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat' {
+  if (typeof window === 'undefined') return 'lobby';
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = params.get('view');
+  if (fromUrl && VALID_VIEWS.has(fromUrl)) {
+    return fromUrl as 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat';
+  }
+  try {
+    const saved = sessionStorage.getItem(VIEW_STORAGE_KEY);
+    if (saved && VALID_VIEWS.has(saved)) {
+      return saved as 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat';
+    }
+  } catch {
+    // ignore
+  }
+  return 'lobby';
+}
+
+export function saveActiveView(
+  view: 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat'
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(VIEW_STORAGE_KEY, view);
+  } catch {
+    // ignore
+  }
+  const url = new URL(window.location.href);
+  const current = url.searchParams.get('view');
+  if (view === 'lobby') {
+    if (current !== null) {
+      url.searchParams.delete('view');
+      window.history.replaceState({}, '', url.toString());
+    }
+  } else if (current !== view) {
+    url.searchParams.set('view', view);
+    window.history.replaceState({}, '', url.toString());
+  }
 }
 
 export function buildInviteUrl(roomId: string): string {
   if (typeof window === 'undefined') return `?room=${roomId}`;
   const url = new URL(window.location.href);
   url.searchParams.set('room', roomId);
+  url.searchParams.delete('view');
   return url.toString();
 }
 

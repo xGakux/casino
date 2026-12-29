@@ -22,9 +22,11 @@ import {
   DEFAULT_INITIAL_CHIPS,
   generateRoomCode,
   getRoomIdFromUrl,
+  loadActiveView,
   loadPlayerProfile,
   loadRoomConfig,
   MAX_TABLE_CHIPS,
+  saveActiveView,
   savePlayerProfile,
   saveRoomConfig,
   setRoomIdInUrl,
@@ -53,7 +55,7 @@ export const App: React.FC = () => {
   });
 
   const [selectedGame, setSelectedGame] = useState<GameId>('poker');
-  const [view, setView] = useState<AppView>('lobby');
+  const [view, setView] = useState<AppView>(() => loadActiveView());
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('disconnected');
   const [connectedPeers, setConnectedPeers] = useState<string[]>([]);
@@ -103,6 +105,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     saveDaifugoRules(daifugoRules);
   }, [daifugoRules]);
+
+  useEffect(() => {
+    saveActiveView(view);
+  }, [view]);
 
   useEffect(() => {
     setRoomIdInUrl(roomId);
