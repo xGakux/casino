@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Cloud,
   Coins,
   Copy,
   Crown,
+  KeyRound,
+  Landmark,
   Link2,
   Play,
   RefreshCw,
@@ -11,14 +14,26 @@ import {
   ShieldAlert,
   Sparkles,
   Swords,
+  Trophy,
   Users,
   Wifi,
 } from 'lucide-react';
 import { GAME_LIST, GAME_REGISTRY } from '../games/registry';
 import type { ConnectionStatus } from '../realtime';
-import { buildInviteUrl, DEFAULT_INITIAL_CHIPS } from '../store/storage';
-import type { GameId, PlayerProfile, RoomConfig } from '../types/lounge';
+import {
+  buildInviteUrl,
+  DEFAULT_INITIAL_CHIPS,
+  MAX_TABLE_CHIPS,
+} from '../store/storage';
+import type {
+  CloudAccountRecord,
+  GameId,
+  PlayerProfile,
+  RoomConfig,
+} from '../types/lounge';
+import { CloudAccountModal } from './CloudAccountModal';
 import { RealtimeSettingsModal } from './RealtimeSettingsModal';
+import { VaultModal } from './VaultModal';
 
 interface LobbyScreenProps {
   profile: PlayerProfile;
@@ -33,6 +48,9 @@ interface LobbyScreenProps {
   onUpdateConfig: (config: RoomConfig) => void;
   onRegenerateRoom: () => void;
   onJoinRoomCode: (code: string) => void;
+  onDepositToVault: (amount: number) => void;
+  onWithdrawFromVault: (amount: number) => void;
+  onAccountLinked: (record: CloudAccountRecord, isRestore: boolean) => void;
   onDebtRebuy: () => void;
   onRealtimeConfigChanged: () => void;
   onEnterGame: (game: GameId) => void;
@@ -51,6 +69,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onUpdateConfig,
   onRegenerateRoom,
   onJoinRoomCode,
+  onDepositToVault,
+  onWithdrawFromVault,
+  onAccountLinked,
   onDebtRebuy,
   onRealtimeConfigChanged,
   onEnterGame,
@@ -60,9 +81,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [joinInput, setJoinInput] = useState('');
   const [showRoomJoin, setShowRoomJoin] = useState(false);
   const [realtimeModalOpen, setRealtimeModalOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [cloudModal, setCloudModal] = useState<{
+    open: boolean;
+    tab: 'account' | 'ranking';
+  }>({ open: false, tab: 'account' });
+
+  useEffect(() => {
+    if (profile.name) {
+      setNameInput(profile.name);
+    }
+  }, [profile.name]);
 
   const inviteUrl = buildInviteUrl(roomId);
   const currentGameDef = GAME_REGISTRY[selectedGame];
+  const totalWealth = profile.chips + profile.vaultChips;
+  const capPercent = Math.min(100, Math.round((profile.chips / MAX_TABLE_CHIPS) * 100));
 
   const handleCopyInvite = async () => {
     try {
@@ -101,20 +135,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <div className="min-h-dvh w-full bg-[radial-gradient(ellipse_at_top,_#14204a_0%,_#070b1b_52%,_#040610_100%)] text-slate-100 flex flex-col items-center px-4 py-5 pb-10">
-      <div className="w-full max-w-md flex flex-col gap-4">
+      <div className="w-full max-w-md flex flex-col gap-3.5">
         {/* Top Brand Header */}
-        <header className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 p-[1.5px] shadow-[0_0_20px_rgba(34,211,238,0.35)]">
+        <header className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 p-[1.5px] shadow-[0_0_20px_rgba(34,211,238,0.35)]">
               <div className="w-full h-full rounded-[10px] bg-[#080d20] flex items-center justify-center text-lg font-black text-cyan-300">
                 ♠
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-lg font-black tracking-[0.14em] bg-gradient-to-r from-cyan-300 via-white to-fuchsia-300 bg-clip-text text-transparent">
                 NEON LOUNGE
               </h1>
-              <p className="text-[11px] text-slate-400 tracking-wider">
+              <p className="text-[10px] text-slate-400 tracking-wider truncate">
                 4-GAME SHARED BANKROLL CASINO
               </p>
             </div>
@@ -141,16 +175,24 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </button>
         </header>
 
-        {/* Shared Bankroll & Profile Card */}
+        {/* Shared Bankroll + VIP Vault + PIN Save Card */}
         <section className="relative overflow-hidden rounded-2xl bg-[#0c132b]/90 border border-cyan-400/25 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.5)]">
           <div className="pointer-events-none absolute -right-12 -top-12 w-36 h-36 rounded-full bg-cyan-500/10 blur-2xl" />
           <div className="pointer-events-none absolute -left-10 -bottom-10 w-36 h-36 rounded-full bg-fuchsia-500/10 blur-2xl" />
 
           <div className="flex items-start justify-between gap-3 mb-3">
-            <div className="flex-1">
-              <label className="block text-[10px] uppercase tracking-widest text-cyan-300/80 font-bold mb-1">
-                PLAYER NAME（ログイン不要）
-              </label>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 mb-1">
+                <label className="text-[10px] uppercase tracking-widest text-cyan-300/80 font-bold">
+                  PLAYER NAME
+                </label>
+                {profile.linkedUsername && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-black text-emerald-300">
+                    <Cloud className="w-2.5 h-2.5" />
+                    PIN保存済
+                  </span>
+                )}
+              </div>
               <input
                 type="text"
                 maxLength={14}
@@ -164,43 +206,104 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               />
             </div>
 
-            <div className="text-right">
+            <div className="text-right shrink-0">
               <span className="text-[10px] uppercase tracking-widest text-amber-300/80 font-bold block mb-1">
-                全ゲーム共通チップ
+                総資産（手持ち＋金庫）
               </span>
               <div className="flex items-center justify-end gap-1.5">
                 <Coins className="w-5 h-5 text-amber-400" />
                 <span
                   className={`text-2xl font-black tabular-nums ${
-                    isBusted ? 'text-rose-400' : 'text-amber-300'
+                    totalWealth <= 0 ? 'text-rose-400' : 'text-amber-300'
                   }`}
                 >
-                  {profile.chips.toLocaleString()}
+                  {totalWealth.toLocaleString()}
                 </span>
               </div>
               {profile.debtCount > 0 && (
                 <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-300">
                   <ShieldAlert className="w-3 h-3" />
-                  借金ラベル ×{profile.debtCount} (計 {profile.totalDebt.toLocaleString()})
+                  借金 ×{profile.debtCount}
                 </span>
               )}
             </div>
           </div>
 
+          {/* Active Table Stack vs VIP Vault Bar */}
+          <div className="rounded-xl bg-[#060a18]/90 border border-slate-800 p-2.5 mb-3">
+            <div className="flex items-center justify-between text-[11px] mb-1">
+              <span className="font-bold text-cyan-200 tabular-nums">
+                手持ち: <strong>{profile.chips.toLocaleString()}</strong> /{' '}
+                {MAX_TABLE_CHIPS.toLocaleString()}
+              </span>
+              <span className="font-black text-amber-300 tabular-nums flex items-center gap-1">
+                <Landmark className="w-3.5 h-3.5" />
+                金庫: {profile.vaultChips.toLocaleString()}
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-blue-400 to-amber-400 transition-all"
+                style={{ width: `${capPercent}%` }}
+              />
+            </div>
+            <p className="text-[9px] text-slate-400 mt-1">
+              公平性ルール：手持ちが 20,000 を超えると超過分は自動で VIP金庫 へ預けられます
+            </p>
+          </div>
+
+          {/* Action Trio: VIP Vault / PIN Save / Ranking */}
+          <div className="grid grid-cols-3 gap-1.5 mb-3">
+            <button
+              onClick={() => setVaultOpen(true)}
+              className="py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[10px] font-black text-amber-200 flex items-center justify-center gap-1 active:scale-95 transition"
+            >
+              <Landmark className="w-3.5 h-3.5" />
+              金庫＆グラフ
+            </button>
+            <button
+              onClick={() => setCloudModal({ open: true, tab: 'account' })}
+              className="py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-[10px] font-black text-cyan-200 flex items-center justify-center gap-1 active:scale-95 transition"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              PIN保存/復元
+            </button>
+            <button
+              onClick={() => setCloudModal({ open: true, tab: 'ranking' })}
+              className="py-2 px-2 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-[10px] font-black text-fuchsia-200 flex items-center justify-center gap-1 active:scale-95 transition"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              ランキング
+            </button>
+          </div>
+
           {isBusted && (
             <div className="mb-3 rounded-xl bg-rose-950/60 border border-rose-500/40 p-3 flex items-center justify-between gap-2">
               <div className="text-xs text-rose-200">
-                <p className="font-bold">チップが 0 です（BUST状態）</p>
+                <p className="font-bold">手持ちチップが 0 です</p>
                 <p className="text-[11px] text-rose-300/80">
-                  借金ラベル付きで {DEFAULT_INITIAL_CHIPS.toLocaleString()} チップ再起できます
+                  {profile.vaultChips > 0
+                    ? `VIP金庫から借金なしで引き出せます！`
+                    : `借金ラベル付きで ${DEFAULT_INITIAL_CHIPS.toLocaleString()} 再起できます`}
                 </p>
               </div>
-              <button
-                onClick={onDebtRebuy}
-                className="shrink-0 px-3 py-2 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 text-xs font-black text-white shadow-lg active:scale-95 transition"
-              >
-                借金リスタート
-              </button>
+              {profile.vaultChips > 0 ? (
+                <button
+                  onClick={() =>
+                    onWithdrawFromVault(Math.min(profile.vaultChips, MAX_TABLE_CHIPS))
+                  }
+                  className="shrink-0 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-cyan-400 text-xs font-black text-slate-950 shadow-lg active:scale-95 transition"
+                >
+                  金庫から補充
+                </button>
+              ) : (
+                <button
+                  onClick={onDebtRebuy}
+                  className="shrink-0 px-3 py-2 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 text-xs font-black text-white shadow-lg active:scale-95 transition"
+                >
+                  借金リスタート
+                </button>
+              )}
             </div>
           )}
 
@@ -409,7 +512,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <div className="flex flex-wrap gap-1.5 text-[10px]">
               <span className="px-2 py-1 rounded-md bg-slate-800/80 text-amber-300 font-bold flex items-center gap-1">
                 <Coins className="w-3 h-3" />
-                共通チップ {profile.chips.toLocaleString()} を持ち込み
+                持ち込み {profile.chips.toLocaleString()}（上限20,000）
               </span>
               {currentGameDef.supportsUnlimitedCpu && (
                 <span className="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300 flex items-center gap-1">
@@ -429,6 +532,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
         </section>
       </div>
+
+      <VaultModal
+        open={vaultOpen}
+        profile={profile}
+        onClose={() => setVaultOpen(false)}
+        onDepositToVault={onDepositToVault}
+        onWithdrawFromVault={onWithdrawFromVault}
+      />
+
+      <CloudAccountModal
+        open={cloudModal.open}
+        initialTab={cloudModal.tab}
+        profile={profile}
+        onClose={() => setCloudModal((prev) => ({ ...prev, open: false }))}
+        onAccountLinked={onAccountLinked}
+      />
 
       <RealtimeSettingsModal
         open={realtimeModalOpen}

@@ -1,9 +1,15 @@
-import type { PlayerProfile, RoomConfig } from '../types/lounge';
+import {
+  type BalanceHistoryPoint,
+  MAX_TABLE_CHIPS,
+  type PlayerProfile,
+  type RoomConfig,
+} from '../types/lounge';
 
 const PROFILE_KEY = 'neon_lounge_player_profile_v1';
 const ROOM_CONFIG_KEY = 'neon_lounge_room_config_v1';
 
 export const DEFAULT_INITIAL_CHIPS = 10000;
+export { MAX_TABLE_CHIPS };
 
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   initialStack: DEFAULT_INITIAL_CHIPS,
@@ -11,6 +17,56 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   startingBigBlind: 100,
   handsPerBlindLevel: 5,
 };
+
+/**
+ * Automatically sweeps any active chips exceeding MAX_TABLE_CHIPS (20,000) into the VIP Vault
+ * so poker tables remain fair and profits are safely banked.
+ */
+export function applyAutoVaultCap(
+  chips: number,
+  vaultChips: number
+): {
+  chips: number;
+  vaultChips: number;
+  autoDeposited: number;
+} {
+  const safeChips = Math.max(0, Math.floor(chips));
+  const safeVault = Math.max(0, Math.floor(vaultChips));
+  if (safeChips <= MAX_TABLE_CHIPS) {
+    return { chips: safeChips, vaultChips: safeVault, autoDeposited: 0 };
+  }
+  const autoDeposited = safeChips - MAX_TABLE_CHIPS;
+  return {
+    chips: MAX_TABLE_CHIPS,
+    vaultChips: safeVault + autoDeposited,
+    autoDeposited,
+  };
+}
+
+export function appendBalanceHistory(
+  history: BalanceHistoryPoint[],
+  chips: number,
+  vaultChips: number,
+  source: BalanceHistoryPoint['source']
+): BalanceHistoryPoint[] {
+  const totalWealth = chips + vaultChips;
+  const prev = history[history.length - 1];
+  const delta = prev ? totalWealth - prev.totalWealth : 0;
+
+  if (prev && prev.totalWealth === totalWealth && prev.chips === chips) {
+    return history;
+  }
+
+  const nextPoint: BalanceHistoryPoint = {
+    timestamp: Date.now(),
+    totalWealth,
+    chips,
+    vaultChips,
+    source,
+    delta,
+  };
+  return [...history, nextPoint].slice(-40);
+}
 
 function generateShortId(prefix: string, length: number): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -54,12 +110,35 @@ export function loadPlayerProfile(): PlayerProfile {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
       if (parsed && typeof parsed.id === 'string') {
+        const rawChips =
+          typeof parsed.chips === 'number' && Number.isFinite(parsed.chips)
+            ? Math.max(0, Math.floor(parsed.chips))
+            : DEFAULT_INITIAL_CHIPS;
+        const rawVault =
+          typeof parsed.vaultChips === 'number' && Number.isFinite(parsed.vaultChips)
+            ? Math.max(0, Math.floor(parsed.vaultChips))
+            : 0;
+        const capped = applyAutoVaultCap(rawChips, rawVault);
+        const existingHistory = Array.isArray(parsed.history) ? parsed.history : [];
+        const history =
+          existingHistory.length > 0
+            ? existingHistory
+            : [
+                {
+                  timestamp: Date.now(),
+                  totalWealth: capped.chips + capped.vaultChips,
+                  chips: capped.chips,
+                  vaultChips: capped.vaultChips,
+                  source: 'init' as const,
+                  delta: 0,
+                },
+              ];
+
         return {
           id: parsed.id,
           name: typeof parsed.name === 'string' ? parsed.name : '',
-          chips: typeof parsed.chips === 'number' && Number.isFinite(parsed.chips)
-            ? Math.max(0, Math.floor(parsed.chips))
-            : DEFAULT_INITIAL_CHIPS,
+          chips: capped.chips,
+          vaultChips: capped.vaultChips,
           initialChips:
             typeof parsed.initialChips === 'number'
               ? parsed.initialChips
@@ -69,6 +148,14 @@ export function loadPlayerProfile(): PlayerProfile {
           handsPlayed: typeof parsed.handsPlayed === 'number' ? parsed.handsPlayed : 0,
           handsWon: typeof parsed.handsWon === 'number' ? parsed.handsWon : 0,
           biggestPot: typeof parsed.biggestPot === 'number' ? parsed.biggestPot : 0,
+          linkedUsername:
+            typeof parsed.linkedUsername === 'string'
+              ? parsed.linkedUsername
+              : undefined,
+          pinHash: typeof parsed.pinHash === 'string' ? parsed.pinHash : undefined,
+          cloudSyncedAt:
+            typeof parsed.cloudSyncedAt === 'number' ? parsed.cloudSyncedAt : undefined,
+          history,
         };
       }
     }
@@ -80,12 +167,23 @@ export function loadPlayerProfile(): PlayerProfile {
     id: generateShortId('P', 8),
     name: '',
     chips: DEFAULT_INITIAL_CHIPS,
+    vaultChips: 0,
     initialChips: DEFAULT_INITIAL_CHIPS,
     debtCount: 0,
     totalDebt: 0,
     handsPlayed: 0,
     handsWon: 0,
     biggestPot: 0,
+    history: [
+      {
+        timestamp: Date.now(),
+        totalWealth: DEFAULT_INITIAL_CHIPS,
+        chips: DEFAULT_INITIAL_CHIPS,
+        vaultChips: 0,
+        source: 'init',
+        delta: 0,
+      },
+    ],
   };
   savePlayerProfile(fresh);
   return fresh;

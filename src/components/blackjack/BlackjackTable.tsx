@@ -19,7 +19,7 @@ import {
   splitBlackjack,
   standBlackjack,
 } from '../../games/blackjack/engine';
-import { DEFAULT_INITIAL_CHIPS } from '../../store/storage';
+import { DEFAULT_INITIAL_CHIPS, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PlayerProfile } from '../../types/lounge';
 import { sound } from '../../utils/sound';
 import { PlayingCard } from '../poker/PlayingCard';
@@ -29,11 +29,13 @@ interface BlackjackTableProps {
   onExitToLobby: () => void;
   onSyncBankroll: (update: {
     chips: number;
+    vaultDelta?: number;
     debtDelta?: number;
     debtAmountAdded?: number;
     handCompleted?: boolean;
     handWon?: boolean;
     wonPot?: number;
+    source?: 'poker' | 'daifugo' | 'blackjack' | 'baccarat' | 'vault' | 'rebuy';
   }) => void;
 }
 
@@ -55,7 +57,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
   );
   const lastSettledRoundRef = useRef<number>(0);
 
-  // Sync bankroll to shared lounge
+  // Sync bankroll to shared lounge with 20,000 auto-vault sweep
   useEffect(() => {
     if (state.phase === 'settled' && state.roundNumber > lastSettledRoundRef.current) {
       lastSettledRoundRef.current = state.roundNumber;
@@ -64,14 +66,26 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
       if (totalPayout > totalBet) sound.playWin();
       else if (totalPayout === 0) sound.playBust();
 
+      const overflow = Math.max(0, state.chips - MAX_TABLE_CHIPS);
+      const cappedChips = overflow > 0 ? MAX_TABLE_CHIPS : state.chips;
+      if (overflow > 0) {
+        setState((prev) => ({
+          ...prev,
+          chips: MAX_TABLE_CHIPS,
+          pendingBet: Math.min(prev.pendingBet, MAX_TABLE_CHIPS),
+        }));
+      }
+
       onSyncBankroll({
-        chips: state.chips,
+        chips: cappedChips,
+        vaultDelta: overflow,
         handCompleted: true,
         handWon: totalPayout > totalBet,
         wonPot: totalPayout,
+        source: 'blackjack',
       });
     } else if (state.phase === 'player_turn') {
-      onSyncBankroll({ chips: state.chips });
+      onSyncBankroll({ chips: Math.min(state.chips, MAX_TABLE_CHIPS), source: 'blackjack' });
     }
   }, [state.phase, state.roundNumber, state.chips, state.hands, onSyncBankroll]);
 

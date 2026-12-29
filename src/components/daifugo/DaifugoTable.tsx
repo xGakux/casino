@@ -27,7 +27,7 @@ import {
   validateDaifugoSelection,
 } from '../../games/daifugo/engine';
 import { isRedSuit, suitToSymbol } from '../../games/poker/deck';
-import { DEFAULT_INITIAL_CHIPS } from '../../store/storage';
+import { DEFAULT_INITIAL_CHIPS, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PlayerProfile } from '../../types/lounge';
 import { sound } from '../../utils/sound';
 
@@ -36,11 +36,13 @@ interface DaifugoTableProps {
   onExitToLobby: () => void;
   onSyncBankroll: (update: {
     chips: number;
+    vaultDelta?: number;
     debtDelta?: number;
     debtAmountAdded?: number;
     handCompleted?: boolean;
     handWon?: boolean;
     wonPot?: number;
+    source?: 'poker' | 'daifugo' | 'blackjack' | 'baccarat' | 'vault' | 'rebuy';
   }) => void;
 }
 
@@ -153,19 +155,31 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
     return () => window.clearTimeout(t);
   }, [state.banner]);
 
-  // Sync bankroll back to shared lounge
+  // Sync bankroll back to shared lounge with 20,000 auto-vault sweep
   useEffect(() => {
     if (state.phase === 'finished' && state.roundNumber > lastSyncedRoundRef.current) {
       lastSyncedRoundRef.current = state.roundNumber;
       if (human.wonChips > 0) sound.playWin();
+      const overflow = Math.max(0, human.chips - MAX_TABLE_CHIPS);
+      const cappedChips = overflow > 0 ? MAX_TABLE_CHIPS : human.chips;
+      if (overflow > 0) {
+        setState((prev) => ({
+          ...prev,
+          players: prev.players.map((p) =>
+            p.isHuman ? { ...p, chips: MAX_TABLE_CHIPS } : p
+          ),
+        }));
+      }
       onSyncBankroll({
-        chips: human.chips,
+        chips: cappedChips,
+        vaultDelta: overflow,
         handCompleted: true,
         handWon: human.finishRank === 1,
         wonPot: human.wonChips,
+        source: 'daifugo',
       });
     } else if (state.phase === 'playing') {
-      onSyncBankroll({ chips: human.chips });
+      onSyncBankroll({ chips: Math.min(human.chips, MAX_TABLE_CHIPS), source: 'daifugo' });
     }
   }, [state.phase, state.roundNumber, human.chips, human.wonChips, human.finishRank, onSyncBankroll]);
 

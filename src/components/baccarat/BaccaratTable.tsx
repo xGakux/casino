@@ -6,7 +6,7 @@ import {
   createInitialBaccaratState,
   playBaccaratRound,
 } from '../../games/baccarat/engine';
-import { DEFAULT_INITIAL_CHIPS } from '../../store/storage';
+import { DEFAULT_INITIAL_CHIPS, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PlayerProfile } from '../../types/lounge';
 import { sound } from '../../utils/sound';
 import { PlayingCard } from '../poker/PlayingCard';
@@ -16,11 +16,13 @@ interface BaccaratTableProps {
   onExitToLobby: () => void;
   onSyncBankroll: (update: {
     chips: number;
+    vaultDelta?: number;
     debtDelta?: number;
     debtAmountAdded?: number;
     handCompleted?: boolean;
     handWon?: boolean;
     wonPot?: number;
+    source?: 'poker' | 'daifugo' | 'blackjack' | 'baccarat' | 'vault' | 'rebuy';
   }) => void;
 }
 
@@ -40,11 +42,19 @@ export const BaccaratTable: React.FC<BaccaratTableProps> = ({
       if (state.lastPayout > state.lastTotalBet) sound.playWin();
       else if (state.lastPayout === 0) sound.playFold();
 
+      const overflow = Math.max(0, state.chips - MAX_TABLE_CHIPS);
+      const cappedChips = overflow > 0 ? MAX_TABLE_CHIPS : state.chips;
+      if (overflow > 0) {
+        setState((prev) => ({ ...prev, chips: MAX_TABLE_CHIPS }));
+      }
+
       onSyncBankroll({
-        chips: state.chips,
+        chips: cappedChips,
+        vaultDelta: overflow,
         handCompleted: true,
         handWon: state.lastPayout > state.lastTotalBet,
         wonPot: state.lastPayout,
+        source: 'baccarat',
       });
     }
   }, [

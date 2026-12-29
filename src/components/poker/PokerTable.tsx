@@ -29,7 +29,7 @@ import {
 } from '../../games/poker/engine';
 import { calculateRunoutEquities } from '../../games/poker/equity';
 import { evaluateBestHand } from '../../games/poker/evaluator';
-import { buildInviteUrl, DEFAULT_INITIAL_CHIPS } from '../../store/storage';
+import { buildInviteUrl, DEFAULT_INITIAL_CHIPS, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PlayerProfile, RoomConfig } from '../../types/lounge';
 import type {
   ChipFlyEvent,
@@ -55,11 +55,13 @@ interface PokerTableProps {
   onExitToLobby: () => void;
   onSyncBankroll: (update: {
     chips: number;
+    vaultDelta?: number;
     debtDelta?: number;
     debtAmountAdded?: number;
     handCompleted?: boolean;
     handWon?: boolean;
     wonPot?: number;
+    source?: 'poker' | 'daifugo' | 'blackjack' | 'baccarat' | 'vault' | 'rebuy';
   }) => void;
 }
 
@@ -206,7 +208,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     return () => window.clearTimeout(timer);
   }, [state.chipFlyQueue]);
 
-  // Sync human bankroll & hand stats back to shared Lounge state
+  // Sync human bankroll & hand stats back to shared Lounge state (auto-sweep >20,000 to VIP Vault)
   useEffect(() => {
     if (state.street === 'showdown' && state.handNumber > lastSyncedHandRef.current) {
       lastSyncedHandRef.current = state.handNumber;
@@ -214,11 +216,34 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         .filter((w) => w.seatId === humanSeat.id)
         .reduce((sum, w) => sum + w.amount, 0);
 
+      const overflow = Math.max(0, humanSeat.chips - MAX_TABLE_CHIPS);
+      const cappedChips = overflow > 0 ? MAX_TABLE_CHIPS : humanSeat.chips;
+
+      if (overflow > 0) {
+        setState((prev) => ({
+          ...prev,
+          seats: prev.seats.map((s) =>
+            s.id === humanSeat.id ? { ...s, chips: MAX_TABLE_CHIPS } : s
+          ),
+          logs: [
+            {
+              id: `vault-${Date.now()}`,
+              text: `🏦 20,000超過分 +${overflow.toLocaleString()} チップをVIP金庫へ自動預入しました！`,
+              tone: 'win' as const,
+              timestamp: Date.now(),
+            },
+            ...prev.logs,
+          ].slice(0, 40),
+        }));
+      }
+
       onSyncBankroll({
-        chips: humanSeat.chips,
+        chips: cappedChips,
+        vaultDelta: overflow,
         handCompleted: !state.humanSpectating,
         handWon: humanWonAmount > 0,
         wonPot: humanWonAmount,
+        source: 'poker',
       });
 
       if (state.humanBusted) {
@@ -227,7 +252,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         setTimeout(() => setShakeScreen(false), 500);
       }
     } else if (state.street !== 'idle') {
-      onSyncBankroll({ chips: humanSeat.chips });
+      onSyncBankroll({ chips: Math.min(humanSeat.chips, MAX_TABLE_CHIPS), source: 'poker' });
     }
   }, [
     state.street,
@@ -416,6 +441,43 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     setState((prev) => enterSpectateMode(prev));
   }, []);
 
+  const handleRecoverFromVault = useCallback(() => {
+    const withdraw = Math.min(profile.vaultChips, MAX_TABLE_CHIPS);
+    if (withdraw <= 0) return;
+    sound.playChip();
+    setState((prev) => ({
+      ...prev,
+      humanBusted: false,
+      humanSpectating: false,
+      seats: prev.seats.map((s) =>
+        s.isHuman
+          ? {
+              ...s,
+              chips: withdraw,
+              status:
+                prev.street === 'idle' || prev.street === 'showdown'
+                  ? 'active'
+                  : 'sitting_out',
+            }
+          : s
+      ),
+      logs: [
+        {
+          id: `vault-rec-${Date.now()}`,
+          text: `🏦 VIP金庫から +${withdraw.toLocaleString()} チップを引き出して復帰しました！`,
+          tone: 'system' as const,
+          timestamp: Date.now(),
+        },
+        ...prev.logs,
+      ].slice(0, 40),
+    }));
+    onSyncBankroll({
+      chips: withdraw,
+      vaultDelta: -withdraw,
+      source: 'vault',
+    });
+  }, [profile.vaultChips, onSyncBankroll]);
+
   const handleRestartWithDebt = useCallback(() => {
     sound.playChip();
     setState((prev) => restartHumanWithDebt(prev, DEFAULT_INITIAL_CHIPS));
@@ -423,6 +485,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       chips: DEFAULT_INITIAL_CHIPS,
       debtDelta: 1,
       debtAmountAdded: DEFAULT_INITIAL_CHIPS,
+      source: 'rebuy',
     });
   }, [onSyncBankroll]);
 
@@ -922,7 +985,9 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         <PlayerBustModal
           open={state.humanBusted && !state.humanSpectating}
           debtCount={humanSeat.debtCount}
+          vaultChips={profile.vaultChips}
           onSpectate={handleSpectate}
+          onRecoverFromVault={handleRecoverFromVault}
           onRestartWithDebt={handleRestartWithDebt}
         />
       </div>

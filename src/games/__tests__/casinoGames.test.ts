@@ -21,6 +21,7 @@ import {
 } from '../daifugo/engine';
 import { calculateRunoutEquities } from '../poker/equity';
 import { createShuffledDeck } from '../poker/deck';
+import { applyAutoVaultCap, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PokerSeat } from '../../types/poker';
 
 describe('Daifugo engine', () => {
@@ -142,5 +143,21 @@ describe('Poker ALL-IN equity calculator', () => {
     const eq = calculateRunoutEquities([seatA, seatB], [], deck, 250);
     expect(eq.A).toBeGreaterThan(70);
     expect(eq.B).toBeLessThan(30);
+  });
+});
+
+describe('20,000 Auto-Vault cap', () => {
+  it('automatically sweeps chips above 20,000 into the VIP Vault', () => {
+    expect(MAX_TABLE_CHIPS).toBe(20000);
+    expect(applyAutoVaultCap(18500, 3000)).toEqual({
+      chips: 18500,
+      vaultChips: 3000,
+      autoDeposited: 0,
+    });
+    expect(applyAutoVaultCap(27400, 5000)).toEqual({
+      chips: 20000,
+      vaultChips: 12400,
+      autoDeposited: 7400,
+    });
   });
 });
