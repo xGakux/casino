@@ -173,6 +173,54 @@ export function createInitialPokerState(
   };
 }
 
+export function addHumanPlayerToTable(
+  state: PokerGameState,
+  guest: { id: string; name: string; chips: number; debtCount: number }
+): PokerGameState {
+  const existing = state.seats.find((s) => s.id === guest.id);
+  if (existing) {
+    return {
+      ...state,
+      seats: state.seats.map((s) =>
+        s.id === guest.id ? { ...s, name: guest.name } : s
+      ),
+    };
+  }
+
+  const inHand = state.street !== 'idle' && state.street !== 'showdown';
+  const newSeat: PokerSeat = {
+    id: guest.id,
+    seatIndex: state.seats.length,
+    name: guest.name,
+    isHuman: true,
+    isCpu: false,
+    avatar: '💎',
+    accentColor: '#38bdf8',
+    chips: Math.max(0, guest.chips),
+    currentBet: 0,
+    totalCommitted: 0,
+    holeCards: [],
+    status: guest.chips <= 0 ? 'busted' : inHand ? 'sitting_out' : 'active',
+    hasActed: false,
+    isThinking: false,
+    debtCount: guest.debtCount,
+    justJoined: true,
+  };
+
+  const seats = [...state.seats, newSeat];
+  const deckCount = calculateRequiredDeckCount(seats.length);
+  return {
+    ...state,
+    seats,
+    deckCount,
+    logs: appendLog(
+      state.logs,
+      `🎉 オンラインプレイヤー ${guest.name} がテーブルに参加しました！`,
+      'system'
+    ),
+  };
+}
+
 export function addCpuToTable(
   state: PokerGameState,
   cpuStack: number,

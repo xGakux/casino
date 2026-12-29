@@ -12,6 +12,8 @@ interface SeatBadgeProps {
   revealCards: boolean;
   winningCardIds: Set<string>;
   compact?: boolean;
+  speechPlacement?: 'top' | 'bottom';
+  equityPercent?: number;
 }
 
 const ACTION_BADGE_MAP: Record<
@@ -36,6 +38,8 @@ export const SeatBadge: React.FC<SeatBadgeProps> = ({
   revealCards,
   winningCardIds,
   compact = false,
+  speechPlacement = 'top',
+  equityPercent,
 }) => {
   const personalityMeta = seat.personality ? PERSONALITIES[seat.personality] : null;
   const isFolded = seat.status === 'folded';
@@ -54,7 +58,9 @@ export const SeatBadge: React.FC<SeatBadgeProps> = ({
       {seat.speech && !isSittingOut && (
         <div
           key={seat.speechId ?? seat.speech}
-          className="animate-speech-pop absolute -top-7 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap max-w-[148px] truncate px-2 py-0.5 rounded-full bg-white text-slate-950 text-[10px] font-black shadow-[0_4px_14px_rgba(0,0,0,0.65)] border border-cyan-300"
+          className={`animate-speech-pop absolute left-1/2 -translate-x-1/2 z-30 whitespace-nowrap max-w-[144px] truncate px-2 py-0.5 rounded-full bg-white text-slate-950 text-[10px] font-black shadow-[0_4px_14px_rgba(0,0,0,0.65)] border border-cyan-300 ${
+            speechPlacement === 'bottom' ? '-bottom-5' : '-top-6'
+          }`}
         >
           {seat.speech}
         </div>
@@ -139,7 +145,7 @@ export const SeatBadge: React.FC<SeatBadgeProps> = ({
 
         {/* Hole Cards Strip */}
         {seat.holeCards.length > 0 && !isBusted && (
-          <div className="mt-1 flex items-center justify-center gap-1">
+          <div className="mt-1 relative flex items-center justify-center gap-1">
             {seat.holeCards.map((card, i) => (
               <PlayingCard
                 key={card.id}
@@ -152,6 +158,11 @@ export const SeatBadge: React.FC<SeatBadgeProps> = ({
                 delayMs={i * 60}
               />
             ))}
+            {equityPercent !== undefined && revealCards && !isFolded && (
+              <span className="absolute -bottom-1.5 right-0 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-cyan-500 to-fuchsia-500 text-white text-[9px] font-black tabular-nums border border-white/80 shadow">
+                {equityPercent}%
+              </span>
+            )}
           </div>
         )}
 

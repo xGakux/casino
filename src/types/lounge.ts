@@ -1,4 +1,4 @@
-export type GameId = 'poker' | 'daifugo';
+export type GameId = 'poker' | 'daifugo' | 'blackjack' | 'baccarat';
 
 export interface PlayerProfile {
   id: string;

@@ -6,6 +6,7 @@ import {
   Copy,
   Eye,
   Gauge,
+  HelpCircle,
   Layers,
   ListOrdered,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
   setSeatThinking,
   startNewHand,
 } from '../../games/poker/engine';
+import { calculateRunoutEquities } from '../../games/poker/equity';
 import { evaluateBestHand } from '../../games/poker/evaluator';
 import { buildInviteUrl, DEFAULT_INITIAL_CHIPS } from '../../store/storage';
 import type { PlayerProfile, RoomConfig } from '../../types/lounge';
@@ -41,6 +43,7 @@ import { ActionPanel } from './ActionPanel';
 import { AddCpuModal } from './AddCpuModal';
 import { ChipFlyLayer } from './ChipFlyLayer';
 import { CutInOverlay } from './CutInOverlay';
+import { HandRankingsModal } from './HandRankingsModal';
 import { PlayerBustModal } from './PlayerBustModal';
 import { PlayingCard } from './PlayingCard';
 import { SeatBadge } from './SeatBadge';
@@ -91,6 +94,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   );
 
   const [addCpuOpen, setAddCpuOpen] = useState(false);
+  const [rankingsOpen, setRankingsOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [fastMode, setFastMode] = useState(false);
   const [autoNextHand, setAutoNextHand] = useState(true);
@@ -121,9 +125,29 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     state.street !== 'idle' &&
     state.street !== 'showdown';
 
+  const activeContenders = useMemo(
+    () => state.seats.filter((s) => s.status === 'active' || s.status === 'allin'),
+    [state.seats]
+  );
+
+  const isAllInRunout =
+    state.street !== 'idle' &&
+    state.street !== 'showdown' &&
+    state.activeSeatIndex === null &&
+    activeContenders.length > 1;
+
   const revealOpponentCards =
-    state.street === 'showdown' &&
-    state.seats.filter((s) => s.status === 'active' || s.status === 'allin').length > 1;
+    (state.street === 'showdown' || isAllInRunout) && activeContenders.length > 1;
+
+  const runoutEquities = useMemo(() => {
+    if (!isAllInRunout) return {};
+    return calculateRunoutEquities(
+      activeContenders,
+      state.communityCards,
+      state.deck,
+      320
+    );
+  }, [isAllInRunout, activeContenders, state.communityCards, state.deck]);
 
   const winningCardIds = useMemo(() => {
     const ids = new Set<string>();
@@ -504,6 +528,14 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               </button>
 
               <button
+                onClick={() => setRankingsOpen(true)}
+                className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-cyan-300 active:scale-95 transition"
+                title="ポーカー役一覧"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
+
+              <button
                 onClick={() => setLogsOpen((v) => !v)}
                 className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-white active:scale-95 transition"
                 title="アクションログ"
@@ -552,6 +584,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                       revealCards={revealOpponentCards}
                       winningCardIds={winningCardIds}
                       compact
+                      equityPercent={runoutEquities[seat.id]}
                     />
                   </div>
                 ))}
@@ -570,6 +603,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   revealCards={revealOpponentCards}
                   winningCardIds={winningCardIds}
                   compact={opponents.length >= 4}
+                  equityPercent={runoutEquities[seat.id]}
                 />
               ))}
             </div>
@@ -594,6 +628,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         revealCards={revealOpponentCards}
                         winningCardIds={winningCardIds}
                         compact
+                        speechPlacement="bottom"
+                        equityPercent={runoutEquities[seat.id]}
                       />
                     ))}
                 </div>
@@ -611,6 +647,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         revealCards={revealOpponentCards}
                         winningCardIds={winningCardIds}
                         compact
+                        speechPlacement="bottom"
+                        equityPercent={runoutEquities[seat.id]}
                       />
                     ))}
                 </div>
@@ -784,7 +822,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   </div>
 
                   {/* Right: Human Hole Cards */}
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="relative flex items-center gap-1.5 shrink-0">
                     {humanSeat.holeCards.length > 0 ? (
                       humanSeat.holeCards.map((card, i) => (
                         <PlayingCard
@@ -803,6 +841,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         <PlayingCard faceDown size="lg" animate={false} />
                         <PlayingCard faceDown size="lg" animate={false} />
                       </>
+                    )}
+                    {runoutEquities[humanSeat.id] !== undefined && (
+                      <span className="absolute -top-2.5 -right-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-cyan-500 to-fuchsia-500 text-white text-[11px] font-black tabular-nums border border-white shadow-[0_0_12px_rgba(34,211,238,0.8)]">
+                        勝率 {runoutEquities[humanSeat.id]}%
+                      </span>
                     )}
                   </div>
                 </div>
@@ -869,6 +912,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           currentDeckCount={state.deckCount}
           onClose={() => setAddCpuOpen(false)}
           onAddCpu={handleAddCpu}
+        />
+
+        <HandRankingsModal
+          open={rankingsOpen}
+          onClose={() => setRankingsOpen(false)}
         />
 
         <PlayerBustModal

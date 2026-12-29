@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BaccaratTable } from './components/baccarat/BaccaratTable';
+import { BlackjackTable } from './components/blackjack/BlackjackTable';
+import { DaifugoTable } from './components/daifugo/DaifugoTable';
 import { LobbyScreen } from './components/LobbyScreen';
 import { PokerTable } from './components/poker/PokerTable';
 import {
@@ -18,7 +21,7 @@ import {
 } from './store/storage';
 import type { GameId, PlayerProfile, RoomConfig, RoomState } from './types/lounge';
 
-type AppView = 'lobby' | 'poker';
+type AppView = 'lobby' | GameId;
 
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
@@ -35,6 +38,7 @@ export const App: React.FC = () => {
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('disconnected');
   const [connectedPeers, setConnectedPeers] = useState<string[]>([]);
+  const [transportVersion, setTransportVersion] = useState(0);
 
   const transportRef = useRef<RealtimeTransport | null>(null);
   const revisionRef = useRef<number>(1);
@@ -43,19 +47,17 @@ export const App: React.FC = () => {
     const t = createRealtimeTransport();
     transportRef.current = t;
     return t;
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transportVersion]);
 
-  // Keep player profile persisted to localStorage
   useEffect(() => {
     savePlayerProfile(profile);
   }, [profile]);
 
-  // Keep room config persisted
   useEffect(() => {
     saveRoomConfig(roomConfig);
   }, [roomConfig]);
 
-  // Connect realtime transport for room state sync
   useEffect(() => {
     setRoomIdInUrl(roomId);
     const unsubStatus = transport.onStatusChange(setConnectionStatus);
@@ -104,7 +106,6 @@ export const App: React.FC = () => {
     transport.publishState(roomState);
   }, [profile, roomConfig, roomId, selectedGame, transport]);
 
-  // Publish state updates when chips or game changes
   useEffect(() => {
     if (connectionStatus === 'connected') {
       publishCurrentRoomState();
@@ -175,6 +176,36 @@ export const App: React.FC = () => {
     );
   }
 
+  if (view === 'daifugo') {
+    return (
+      <DaifugoTable
+        profile={profile}
+        onExitToLobby={() => setView('lobby')}
+        onSyncBankroll={handleSyncBankroll}
+      />
+    );
+  }
+
+  if (view === 'blackjack') {
+    return (
+      <BlackjackTable
+        profile={profile}
+        onExitToLobby={() => setView('lobby')}
+        onSyncBankroll={handleSyncBankroll}
+      />
+    );
+  }
+
+  if (view === 'baccarat') {
+    return (
+      <BaccaratTable
+        profile={profile}
+        onExitToLobby={() => setView('lobby')}
+        onSyncBankroll={handleSyncBankroll}
+      />
+    );
+  }
+
   return (
     <LobbyScreen
       profile={profile}
@@ -190,7 +221,8 @@ export const App: React.FC = () => {
       onRegenerateRoom={handleRegenerateRoom}
       onJoinRoomCode={handleJoinRoomCode}
       onDebtRebuy={handleLobbyDebtRebuy}
-      onEnterPoker={() => setView('poker')}
+      onRealtimeConfigChanged={() => setTransportVersion((v) => v + 1)}
+      onEnterGame={(game) => setView(game)}
     />
   );
 };

@@ -7,16 +7,18 @@ import {
   Link2,
   Play,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   Sparkles,
+  Swords,
   Users,
   Wifi,
 } from 'lucide-react';
-import { GAME_LIST } from '../games/registry';
+import { GAME_LIST, GAME_REGISTRY } from '../games/registry';
 import type { ConnectionStatus } from '../realtime';
 import { buildInviteUrl, DEFAULT_INITIAL_CHIPS } from '../store/storage';
 import type { GameId, PlayerProfile, RoomConfig } from '../types/lounge';
-import { DaifugoPreview } from './DaifugoPreview';
+import { RealtimeSettingsModal } from './RealtimeSettingsModal';
 
 interface LobbyScreenProps {
   profile: PlayerProfile;
@@ -32,7 +34,8 @@ interface LobbyScreenProps {
   onRegenerateRoom: () => void;
   onJoinRoomCode: (code: string) => void;
   onDebtRebuy: () => void;
-  onEnterPoker: () => void;
+  onRealtimeConfigChanged: () => void;
+  onEnterGame: (game: GameId) => void;
 }
 
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
@@ -49,14 +52,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onRegenerateRoom,
   onJoinRoomCode,
   onDebtRebuy,
-  onEnterPoker,
+  onRealtimeConfigChanged,
+  onEnterGame,
 }) => {
   const [nameInput, setNameInput] = useState(profile.name || 'PLAYER');
   const [copied, setCopied] = useState(false);
   const [joinInput, setJoinInput] = useState('');
   const [showRoomJoin, setShowRoomJoin] = useState(false);
+  const [realtimeModalOpen, setRealtimeModalOpen] = useState(false);
 
   const inviteUrl = buildInviteUrl(roomId);
+  const currentGameDef = GAME_REGISTRY[selectedGame];
 
   const handleCopyInvite = async () => {
     try {
@@ -75,10 +81,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     }
   };
 
-  const handleStartPoker = () => {
+  const handleStartSelectedGame = () => {
     const clean = nameInput.trim() || 'PLAYER';
     onUpdateName(clean);
-    onEnterPoker();
+    onEnterGame(selectedGame);
   };
 
   const handleJoinRoom = (e: React.FormEvent) => {
@@ -109,12 +115,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 NEON LOUNGE
               </h1>
               <p className="text-[11px] text-slate-400 tracking-wider">
-                SHARED BANKROLL CARD CASINO
+                4-GAME SHARED BANKROLL CASINO
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-cyan-500/25 text-[11px]">
+          <button
+            onClick={() => setRealtimeModalOpen(true)}
+            className="shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/30 text-[11px] active:scale-95 transition"
+            title="マルチプレイ通信設定"
+          >
             <Wifi
               className={`w-3.5 h-3.5 ${
                 connectionStatus === 'connected'
@@ -124,10 +134,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   : 'text-rose-400'
               }`}
             />
-            <span className="text-slate-300 font-medium">
-              {connectedPeerCount > 1 ? `${connectedPeerCount}人接続` : 'SOLO READY'}
+            <span className="text-slate-200 font-bold">
+              {connectedPeerCount > 1 ? `${connectedPeerCount}人接続` : '接続設定'}
             </span>
-          </div>
+            <Settings2 className="w-3 h-3 text-cyan-400" />
+          </button>
         </header>
 
         {/* Shared Bankroll & Profile Card */}
@@ -155,7 +166,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             <div className="text-right">
               <span className="text-[10px] uppercase tracking-widest text-amber-300/80 font-bold block mb-1">
-                共通チップ残高
+                全ゲーム共通チップ
               </span>
               <div className="flex items-center justify-end gap-1.5">
                 <Coins className="w-5 h-5 text-amber-400" />
@@ -196,7 +207,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           {/* Quick Stats */}
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-center">
             <div className="bg-[#070b1a]/80 rounded-lg py-1.5">
-              <p className="text-[10px] text-slate-400">総ハンド</p>
+              <p className="text-[10px] text-slate-400">総ゲーム</p>
               <p className="text-xs font-bold tabular-nums text-slate-200">
                 {profile.handsPlayed}
               </p>
@@ -208,7 +219,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </p>
             </div>
             <div className="bg-[#070b1a]/80 rounded-lg py-1.5">
-              <p className="text-[10px] text-slate-400">最大獲得POT</p>
+              <p className="text-[10px] text-slate-400">最大獲得</p>
               <p className="text-xs font-bold tabular-nums text-amber-300">
                 {profile.biggestPot.toLocaleString()}
               </p>
@@ -278,15 +289,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </form>
           )}
 
-          <p className="mt-2 text-[10px] text-slate-500 flex items-center justify-between">
-            <span>通信レイヤー: {transportLabel}</span>
-            <span>URL共有で即合流</span>
-          </p>
+          <div className="mt-2 text-[10px] text-slate-500 flex items-center justify-between">
+            <span>通信: {transportLabel}</span>
+            <button
+              onClick={() => setRealtimeModalOpen(true)}
+              className="text-cyan-400 hover:underline font-bold"
+            >
+              Supabase / WS設定 →
+            </button>
+          </div>
         </section>
 
-        {/* Game Selector Tabs */}
+        {/* 4-Game Selector Grid */}
         <section className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#090f24] border border-slate-800">
+          <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[#090f24] border border-slate-800">
             {GAME_LIST.map((game) => {
               const active = selectedGame === game.id;
               return (
@@ -295,23 +311,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   onClick={() => onSelectGame(game.id)}
                   className={`relative rounded-xl py-2.5 px-3 text-left transition ${
                     active
-                      ? 'bg-gradient-to-br from-[#16234d] to-[#0f1733] border border-cyan-400/50 shadow-[0_0_18px_rgba(34,211,238,0.18)]'
+                      ? 'bg-gradient-to-br from-[#16234d] to-[#0f1733] border border-cyan-400/60 shadow-[0_0_18px_rgba(34,211,238,0.2)]'
                       : 'border border-transparent hover:bg-slate-800/40'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-black text-white">{game.titleJa}</span>
+                    <span className="text-xs font-black text-white truncate">
+                      {game.titleJa}
+                    </span>
                     <span
-                      className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
-                        game.status === 'available'
+                      className={`text-[9px] font-black px-1.5 py-0.5 rounded-full shrink-0 ${
+                        game.badge === 'LIVE'
                           ? 'bg-cyan-500/20 text-cyan-300'
-                          : 'bg-amber-500/20 text-amber-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
                       }`}
                     >
-                      {game.status === 'available' ? 'LIVE' : 'SOON'}
+                      {game.badge}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                  <p className="text-[9px] text-slate-400 mt-0.5 truncate">
                     {game.titleEn}
                   </p>
                 </button>
@@ -319,25 +337,29 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             })}
           </div>
 
-          {selectedGame === 'poker' ? (
-            <div className="rounded-2xl bg-gradient-to-b from-[#101a3b] to-[#090f22] border border-cyan-400/30 p-4 flex flex-col gap-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)]">
-              <div className="flex items-start justify-between">
-                <div>
-                  <div className="inline-flex items-center gap-1 text-[10px] font-black tracking-wider text-cyan-300 bg-cyan-500/15 border border-cyan-400/30 px-2 py-0.5 rounded-full mb-1.5">
-                    <Sparkles className="w-3 h-3" />
-                    TEXAS HOLD'EM MVP
-                  </div>
-                  <h2 className="text-lg font-black text-white">
-                    ポーカーテーブルへ
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    5人格CPUと即対戦。テーブル内で「+ CPU追加」無制限＆複数デッキ自動切替対応。
-                  </p>
+          {/* Selected Game Detail & Launch Card */}
+          <div className="rounded-2xl bg-gradient-to-b from-[#101a3b] to-[#090f22] border border-cyan-400/30 p-4 flex flex-col gap-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="inline-flex items-center gap-1 text-[10px] font-black tracking-wider text-cyan-300 bg-cyan-500/15 border border-cyan-400/30 px-2 py-0.5 rounded-full mb-1.5">
+                  <Sparkles className="w-3 h-3" />
+                  {currentGameDef.titleEn}
                 </div>
-                <Crown className="w-7 h-7 text-amber-400 shrink-0" />
+                <h2 className="text-lg font-black text-white">
+                  {currentGameDef.titleJa} テーブルへ
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {currentGameDef.subtitle}
+                </p>
               </div>
+              {selectedGame === 'daifugo' ? (
+                <Swords className="w-7 h-7 text-amber-400 shrink-0" />
+              ) : (
+                <Crown className="w-7 h-7 text-amber-400 shrink-0" />
+              )}
+            </div>
 
-              {/* Blind & Stack Config */}
+            {selectedGame === 'poker' && (
               <div className="grid grid-cols-2 gap-2.5 bg-[#060a18]/90 rounded-xl p-3 border border-slate-800/90">
                 <div>
                   <label className="text-[10px] text-slate-400 font-bold block mb-1">
@@ -382,33 +404,37 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </select>
                 </div>
               </div>
+            )}
 
-              <div className="flex flex-wrap gap-1.5 text-[10px]">
+            <div className="flex flex-wrap gap-1.5 text-[10px]">
+              <span className="px-2 py-1 rounded-md bg-slate-800/80 text-amber-300 font-bold flex items-center gap-1">
+                <Coins className="w-3 h-3" />
+                共通チップ {profile.chips.toLocaleString()} を持ち込み
+              </span>
+              {currentGameDef.supportsUnlimitedCpu && (
                 <span className="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300 flex items-center gap-1">
                   <Users className="w-3 h-3 text-cyan-400" />
-                  +CPU無限追加
+                  +CPU無限＆複数デッキ
                 </span>
-                <span className="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300">
-                  52枚超で複数デッキ自動拡張
-                </span>
-                <span className="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300">
-                  CPU破産→別人格自動補充
-                </span>
-              </div>
-
-              <button
-                onClick={handleStartPoker}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-500 to-fuchsia-500 text-white font-black text-sm tracking-wider shadow-[0_0_26px_rgba(34,211,238,0.4)] hover:brightness-110 active:scale-[0.98] transition flex items-center justify-center gap-2"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                {isBusted ? '観戦 / 再起してテーブルへ' : 'ポーカーテーブルへ入場'}
-              </button>
+              )}
             </div>
-          ) : (
-            <DaifugoPreview chips={profile.chips} onSwitchToPoker={() => onSelectGame('poker')} />
-          )}
+
+            <button
+              onClick={handleStartSelectedGame}
+              className={`w-full py-3.5 rounded-xl bg-gradient-to-r ${currentGameDef.accentGradient} text-white font-black text-sm tracking-wider shadow-[0_0_26px_rgba(34,211,238,0.35)] hover:brightness-110 active:scale-[0.98] transition flex items-center justify-center gap-2`}
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {currentGameDef.titleJa} をプレイする
+            </button>
+          </div>
         </section>
       </div>
+
+      <RealtimeSettingsModal
+        open={realtimeModalOpen}
+        onClose={() => setRealtimeModalOpen(false)}
+        onSaved={onRealtimeConfigChanged}
+      />
     </div>
   );
 };
