@@ -287,6 +287,118 @@ export function addCpuToTable(
   };
 }
 
+/**
+ * Removes CPU seat(s) from the poker table (keeps at least 2 total players).
+ * Safely handles removals both between hands and mid-hand (prefers folded/sitting-out CPUs first).
+ */
+export function removeCpuFromTable(
+  state: PokerGameState,
+  count = 1
+): PokerGameState {
+  let seats = [...state.seats];
+  let removedNames: string[] = [];
+  let activeSeatId =
+    state.activeSeatIndex !== null ? state.seats[state.activeSeatIndex]?.id ?? null : null;
+  const dealerSeatId = state.seats[state.dealerSeatIndex]?.id ?? null;
+  const sbSeatId = state.seats[state.sbSeatIndex]?.id ?? null;
+  const bbSeatId = state.seats[state.bbSeatIndex]?.id ?? null;
+
+  const inHand = state.street !== 'idle' && state.street !== 'showdown';
+
+  for (let i = 0; i < count && seats.length > 2; i++) {
+    // Prefer removing sitting_out / folded / busted CPUs first so mid-hand disruption is minimal
+    let removeIdx = -1;
+    for (let idx = seats.length - 1; idx >= 0; idx--) {
+      if (
+        seats[idx].isCpu &&
+        (seats[idx].status === 'sitting_out' ||
+          seats[idx].status === 'folded' ||
+          seats[idx].status === 'busted')
+      ) {
+        removeIdx = idx;
+        break;
+      }
+    }
+    if (removeIdx === -1) {
+      for (let idx = seats.length - 1; idx >= 0; idx--) {
+        if (seats[idx].isCpu && seats[idx].id !== activeSeatId) {
+          removeIdx = idx;
+          break;
+        }
+      }
+    }
+    if (removeIdx === -1) {
+      for (let idx = seats.length - 1; idx >= 0; idx--) {
+        if (seats[idx].isCpu) {
+          removeIdx = idx;
+          break;
+        }
+      }
+    }
+    if (removeIdx === -1) break;
+
+    const [removed] = seats.splice(removeIdx, 1);
+    removedNames.push(removed.name);
+    if (removed.id === activeSeatId) {
+      activeSeatId = null;
+    }
+  }
+
+  if (removedNames.length === 0) return state;
+
+  seats = seats.map((s, idx) => ({ ...s, seatIndex: idx }));
+  const deckCount = calculateRequiredDeckCount(seats.length);
+
+  const remapIndex = (id: string | null, fallback: number): number => {
+    if (!id) return Math.min(fallback, seats.length - 1);
+    const found = seats.findIndex((s) => s.id === id);
+    return found >= 0 ? found : Math.min(fallback, seats.length - 1);
+  };
+
+  const dealerSeatIndex = remapIndex(dealerSeatId, 0);
+  const sbSeatIndex = remapIndex(sbSeatId, 0);
+  const bbSeatIndex = remapIndex(bbSeatId, Math.min(1, seats.length - 1));
+
+  let activeSeatIndex: number | null =
+    activeSeatId !== null ? seats.findIndex((s) => s.id === activeSeatId) : null;
+  if (activeSeatIndex === -1) activeSeatIndex = null;
+
+  const logs = appendLog(
+    state.logs,
+    `CPU ${removedNames.length} 名（${removedNames.slice(0, 3).join('・')}${removedNames.length > 3 ? ' 他' : ''}）が退出しました（現在 ${seats.length} 名）`,
+    'system'
+  );
+
+  const nextState: PokerGameState = {
+    ...state,
+    seats,
+    deckCount,
+    dealerSeatIndex,
+    sbSeatIndex,
+    bbSeatIndex,
+    activeSeatIndex,
+    logs,
+  };
+
+  if (inHand) {
+    const contenders = seats.filter((s) => s.status === 'active' || s.status === 'allin');
+    if (contenders.length === 1) {
+      return resolveSingleWinner(nextState, contenders[0].id);
+    }
+    if (activeSeatIndex === null) {
+      const nextAct = seats.findIndex(
+        (s) => s.status === 'active' && s.chips > 0 && (!s.hasActed || s.currentBet < state.currentBet)
+      );
+      return {
+        ...nextState,
+        activeSeatIndex: nextAct >= 0 ? nextAct : null,
+      };
+    }
+  }
+
+  return nextState;
+}
+
 function findNextIndexMatching(
   seats: PokerSeat[],
   fromIndex: number,

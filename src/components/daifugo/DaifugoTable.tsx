@@ -9,6 +9,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  UserMinus,
   UserPlus,
   Zap,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
   isStrengthReversed,
   passDaifugoTurn,
   playDaifugoCards,
+  removeDaifugoCpu,
   startDaifugoRound,
   validateDaifugoSelection,
 } from '../../games/daifugo/engine';
@@ -367,14 +369,27 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
 
           <div className="flex items-center gap-1">
             <button
+              disabled={state.players.length <= 2}
+              onClick={() => {
+                sound.playFold();
+                setState((prev) => removeDaifugoCpu(prev, 1));
+              }}
+              className="px-1.5 py-1.5 rounded-lg bg-rose-500/15 disabled:opacity-35 border border-rose-400/45 text-[10px] font-black text-rose-200 flex items-center gap-0.5 active:scale-95 transition"
+              title="CPUを1人減らす（最小2名）"
+            >
+              <UserMinus className="w-3.5 h-3.5" />
+              -1
+            </button>
+            <button
               onClick={() => {
                 sound.playChip();
                 setState((prev) => addDaifugoCpu(prev, 1));
               }}
-              className="px-2 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[10px] font-black text-amber-200 flex items-center gap-1 active:scale-95 transition"
+              className="px-2 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[10px] font-black text-amber-200 flex items-center gap-0.5 active:scale-95 transition"
+              title="CPUを1人追加"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              + CPU
+              +1
             </button>
             <button
               onClick={() => setRulesOpen(true)}
@@ -507,7 +522,9 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
                       ))}
                     </div>
                     <p className="text-[10px] text-cyan-200 font-bold">
-                      {state.tablePlay.playerName} のプレイ（{state.tablePlay.count}枚出し）
+                      {state.tablePlay.playerName} のプレイ（
+                      {state.tablePlay.isStairs ? '階段 ' : ''}
+                      {state.tablePlay.count}枚出し）
                     </p>
                   </div>
                 ) : (

@@ -18,9 +18,16 @@ import {
   type DaifugoCard,
   type DaifugoPlay,
   DEFAULT_DAIFUGO_RULES,
+  isForbiddenFinishPlay,
+  removeDaifugoCpu,
   startDaifugoRound,
   validateDaifugoSelection,
 } from '../daifugo/engine';
+import {
+  addCpuToTable,
+  createInitialPokerState,
+  removeCpuFromTable,
+} from '../poker/engine';
 import { calculateRunoutEquities } from '../poker/equity';
 import { createShuffledDeck } from '../poker/deck';
 import { applyAutoVaultCap, MAX_TABLE_CHIPS } from '../../store/storage';
@@ -68,6 +75,7 @@ describe('Daifugo engine', () => {
       cards: [{ id: 'jk', suit: 'joker', rank: 16, isJoker: true, deckIndex: 0 }],
       effectiveStrength: 100,
       count: 1,
+      isStairs: false,
       isPureJokerSingle: true,
       suitsSignature: [],
       isEightCut: false,
@@ -119,6 +127,7 @@ describe('Daifugo engine', () => {
       cards: [{ id: 's4', suit: 'spades', rank: 4, isJoker: false, deckIndex: 0 }],
       effectiveStrength: 4,
       count: 1,
+      isStairs: false,
       isPureJokerSingle: false,
       suitsSignature: ['spades'],
       isEightCut: false,
@@ -146,6 +155,59 @@ describe('Daifugo engine', () => {
         ['spades']
       ).valid
     ).toBe(true);
+
+    // Stairs (same suit 3+ consecutive, including joker gap fill)
+    const stairs3: DaifugoCard[] = [
+      { id: 'c4', suit: 'clubs', rank: 4, isJoker: false, deckIndex: 0 },
+      { id: 'jk', suit: 'joker', rank: 16, isJoker: true, deckIndex: 0 },
+      { id: 'c6', suit: 'clubs', rank: 6, isJoker: false, deckIndex: 0 },
+    ];
+    const stairsCheck = validateDaifugoSelection(stairs3, null, false, DEFAULT_DAIFUGO_RULES);
+    expect(stairsCheck.valid).toBe(true);
+    expect(stairsCheck.isStairs).toBe(true);
+
+    // Forbidden finish (2 in normal mode, 3 in revolution mode)
+    const twoCard: DaifugoCard[] = [
+      { id: 's2', suit: 'spades', rank: 15, isJoker: false, deckIndex: 0 },
+    ];
+    expect(isForbiddenFinishPlay(twoCard, false, DEFAULT_DAIFUGO_RULES)).toBe(true);
+    expect(isForbiddenFinishPlay(twoCard, true, DEFAULT_DAIFUGO_RULES)).toBe(false);
+
+    // 7-pass and 10-discard flags
+    const seven: DaifugoCard[] = [
+      { id: 'd7', suit: 'diamonds', rank: 7, isJoker: false, deckIndex: 0 },
+    ];
+    const ten: DaifugoCard[] = [
+      { id: 'h10', suit: 'hearts', rank: 10, isJoker: false, deckIndex: 0 },
+    ];
+    expect(validateDaifugoSelection(seven, null, false, DEFAULT_DAIFUGO_RULES).triggersSevenPass).toBe(true);
+    expect(validateDaifugoSelection(ten, null, false, DEFAULT_DAIFUGO_RULES).triggersTenDiscard).toBe(true);
+
+    // CPU removal down to minimum 2 players in Daifugo & Poker
+    let df = createInitialDaifugoState({
+      humanId: 'p1',
+      humanName: 'HERO',
+      humanChips: 10000,
+      initialCpuCount: 3,
+    });
+    df = removeDaifugoCpu(df, 10);
+    expect(df.players).toHaveLength(2);
+
+    let pk = createInitialPokerState({
+      humanId: 'p1',
+      humanName: 'HERO',
+      humanChips: 10000,
+      humanDebtCount: 0,
+      initialCpuCount: 5,
+      cpuInitialStack: 10000,
+      startingSmallBlind: 50,
+      startingBigBlind: 100,
+      handsPerBlindLevel: 5,
+    });
+    pk = addCpuToTable(pk, 10000);
+    expect(pk.seats).toHaveLength(7);
+    pk = removeCpuFromTable(pk, 20);
+    expect(pk.seats).toHaveLength(2);
   });
 });
 

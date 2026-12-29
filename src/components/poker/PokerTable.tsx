@@ -23,6 +23,7 @@ import {
   applyPlayerAction,
   createInitialPokerState,
   enterSpectateMode,
+  removeCpuFromTable,
   restartHumanWithDebt,
   setSeatThinking,
   startNewHand,
@@ -437,6 +438,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     [roomConfig.initialStack]
   );
 
+  const handleRemoveCpu = useCallback((count = 1) => {
+    sound.playFold();
+    setState((prev) => removeCpuFromTable(prev, count));
+  }, []);
+
   const handleSpectate = useCallback(() => {
     setState((prev) => enterSpectateMode(prev));
   }, []);
@@ -561,9 +567,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               <button
                 onClick={() => setAddCpuOpen(true)}
                 className="px-2 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500/25 to-fuchsia-500/25 hover:from-cyan-500/40 hover:to-fuchsia-500/40 border border-cyan-400/50 text-[10px] font-black text-cyan-200 flex items-center gap-1 active:scale-95 transition"
+                title="CPU人数を追加・減少"
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                + CPU
+                ± CPU
               </button>
 
               <button
@@ -975,6 +982,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           currentDeckCount={state.deckCount}
           onClose={() => setAddCpuOpen(false)}
           onAddCpu={handleAddCpu}
+          onRemoveCpu={handleRemoveCpu}
         />
 
         <HandRankingsModal

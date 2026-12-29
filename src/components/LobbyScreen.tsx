@@ -496,13 +496,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="rounded-xl bg-[#060a18]/90 border border-amber-400/25 p-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-black text-amber-300">
-                    採用ローカルルール（タップでON/OFF）
+                    採用ローカルルール全12種（タップでON/OFF）
                   </span>
                   <button
                     onClick={() => setRulesModalOpen(true)}
                     className="text-[10px] text-cyan-300 hover:underline font-bold"
                   >
-                    詳細解説 →
+                    詳細＆プリセット →
                   </button>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">

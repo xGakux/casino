@@ -120,24 +120,36 @@ export const GameRulesModal: React.FC<GameRulesModalProps> = ({
   const applyPreset = (preset: 'standard' | 'chaos' | 'classic') => {
     if (!onChangeDaifugoRules) return;
     if (preset === 'standard') {
-      onChangeDaifugoRules({ ...DEFAULT_DAIFUGO_RULES });
-    } else if (preset === 'chaos') {
       onChangeDaifugoRules({
         revolution: true,
         eightCut: true,
         jokers: true,
         spade3Return: true,
-        elevenBack: true,
-        suitBind: true,
+        stairs: true,
+        elevenBack: false,
+        suitBind: false,
+        forbiddenFinish: true,
+        miyakoOchi: true,
+        cardExchange: true,
+        sevenPass: false,
+        tenDiscard: false,
       });
+    } else if (preset === 'chaos') {
+      onChangeDaifugoRules({ ...DEFAULT_DAIFUGO_RULES });
     } else {
       onChangeDaifugoRules({
         revolution: false,
         eightCut: false,
         jokers: true,
         spade3Return: false,
+        stairs: false,
         elevenBack: false,
         suitBind: false,
+        forbiddenFinish: false,
+        miyakoOchi: false,
+        cardExchange: false,
+        sevenPass: false,
+        tenDiscard: false,
       });
     }
   };
@@ -202,13 +214,13 @@ export const GameRulesModal: React.FC<GameRulesModalProps> = ({
                     onClick={() => applyPreset('standard')}
                     className="py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[10px] font-black text-amber-200 active:scale-95 transition"
                   >
-                    定番（推奨）
+                    定番ルール
                   </button>
                   <button
                     onClick={() => applyPreset('chaos')}
                     className="py-1.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/50 text-[10px] font-black text-fuchsia-200 active:scale-95 transition"
                   >
-                    全ルール盛り
+                    全12種ON
                   </button>
                 </div>
               )}
