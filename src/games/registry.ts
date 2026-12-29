@@ -63,15 +63,15 @@ export const GAME_REGISTRY: Record<GameId, GameModuleDefinition> = {
   },
   dice: {
     id: 'dice',
-    titleJa: 'サイコロ（大小）',
-    titleEn: 'CYBER DICE / SIC BO',
-    subtitle: '3ダイス大小(2倍)・偶奇・シングル・全ゾロ目(31倍)・指定ゾロ目(181倍)',
+    titleJa: 'チンチロリン',
+    titleEn: 'CHINCHIRORIN & DICE',
+    subtitle: 'ピンゾロ5倍・アラシ3倍・シゴロ2倍・ヒフミ2倍払い・ションベン対応（大小モード切替可）',
     badge: 'NEW',
     status: 'available',
     minPlayers: 1,
     supportsUnlimitedCpu: false,
     sharedBankrollReady: true,
-    accentGradient: 'from-sky-400 via-indigo-500 to-violet-500',
+    accentGradient: 'from-amber-400 via-orange-500 to-rose-500',
   },
 };
 

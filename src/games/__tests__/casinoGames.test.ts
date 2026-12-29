@@ -30,6 +30,10 @@ import {
 } from '../poker/engine';
 import { calculateRunoutEquities } from '../poker/equity';
 import { createShuffledDeck } from '../poker/deck';
+import {
+  evaluateChinchiroRoll,
+  settleChinchiroMatch,
+} from '../chinchiro/engine';
 import { evaluateDicePayout } from '../dice/engine';
 import { calculateRoulettePayout, getRouletteColor } from '../roulette/engine';
 import {
@@ -379,5 +383,40 @@ describe('Roulette & Cyber Dice engines', () => {
     );
     expect(r2.isTriple).toBe(true);
     expect(r2.payout).toBe(3100 + 18100 + 400);
+  });
+
+  it('evaluates Chinchirorin hands (Pinzoro 5x, Arashi 3x, Shigoro 2x, Point, Menashi, Hifumi 2x loss)', () => {
+    const pinzoro = evaluateChinchiroRoll([1, 1, 1]);
+    const arashi6 = evaluateChinchiroRoll([6, 6, 6]);
+    const shigoro = evaluateChinchiroRoll([4, 5, 6]);
+    const point5 = evaluateChinchiroRoll([2, 5, 2]);
+    const menashi = evaluateChinchiroRoll([1, 3, 5]);
+    const hifumi = evaluateChinchiroRoll([3, 1, 2]);
+
+    expect(pinzoro.kind).toBe('pinzoro');
+    expect(pinzoro.multiplier).toBe(5);
+    expect(arashi6.kind).toBe('arashi');
+    expect(arashi6.multiplier).toBe(3);
+    expect(shigoro.kind).toBe('shigoro');
+    expect(shigoro.multiplier).toBe(2);
+    expect(point5.kind).toBe('point');
+    expect(menashi.kind).toBe('menashi');
+    expect(hifumi.kind).toBe('hifumi');
+
+    expect(pinzoro.rankScore).toBeGreaterThan(arashi6.rankScore);
+    expect(arashi6.rankScore).toBeGreaterThan(shigoro.rankScore);
+    expect(shigoro.rankScore).toBeGreaterThan(point5.rankScore);
+    expect(point5.rankScore).toBeGreaterThan(menashi.rankScore);
+    expect(menashi.rankScore).toBeGreaterThan(hifumi.rankScore);
+
+    // Pinzoro win pays 5x
+    const win5x = settleChinchiroMatch(pinzoro, point5, 1000, 10000);
+    expect(win5x.outcome).toBe('win');
+    expect(win5x.netDelta).toBe(5000);
+
+    // Hifumi loses 2x
+    const lose2x = settleChinchiroMatch(hifumi, point5, 1000, 10000);
+    expect(lose2x.outcome).toBe('lose');
+    expect(lose2x.netDelta).toBe(-2000);
   });
 });

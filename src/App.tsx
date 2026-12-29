@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Landmark } from 'lucide-react';
 import { BaccaratTable } from './components/baccarat/BaccaratTable';
 import { BlackjackTable } from './components/blackjack/BlackjackTable';
+import { ChinchiroTable } from './components/chinchiro/ChinchiroTable';
 import { DaifugoTable } from './components/daifugo/DaifugoTable';
 import { DiceTable } from './components/dice/DiceTable';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -59,6 +60,7 @@ export const App: React.FC = () => {
 
   const [selectedGame, setSelectedGame] = useState<GameId>('poker');
   const [view, setView] = useState<AppView>(() => loadActiveView());
+  const [diceSubMode, setDiceSubMode] = useState<'chinchiro' | 'sicbo'>('chinchiro');
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('disconnected');
   const [connectedPeers, setConnectedPeers] = useState<string[]>([]);
@@ -473,11 +475,21 @@ export const App: React.FC = () => {
     return (
       <>
         {toastBanner}
-        <DiceTable
-          profile={profile}
-          onExitToLobby={() => setView('lobby')}
-          onSyncBankroll={handleSyncBankroll}
-        />
+        {diceSubMode === 'chinchiro' ? (
+          <ChinchiroTable
+            profile={profile}
+            onExitToLobby={() => setView('lobby')}
+            onSwitchToSicBo={() => setDiceSubMode('sicbo')}
+            onSyncBankroll={handleSyncBankroll}
+          />
+        ) : (
+          <DiceTable
+            profile={profile}
+            onExitToLobby={() => setView('lobby')}
+            onSwitchToChinchiro={() => setDiceSubMode('chinchiro')}
+            onSyncBankroll={handleSyncBankroll}
+          />
+        )}
       </>
     );
   }

@@ -21,6 +21,7 @@ import { GameRulesModal } from '../GameRulesModal';
 interface DiceTableProps {
   profile: PlayerProfile;
   onExitToLobby: () => void;
+  onSwitchToChinchiro?: () => void;
   onSyncBankroll: (update: {
     chips: number;
     vaultDelta?: number;
@@ -96,6 +97,7 @@ const NeonDie: React.FC<{ value: number; rolling: boolean }> = ({
 export const DiceTable: React.FC<DiceTableProps> = ({
   profile,
   onExitToLobby,
+  onSwitchToChinchiro,
   onSyncBankroll,
 }) => {
   const [chips, setChips] = useState(profile.chips);
@@ -227,6 +229,14 @@ export const DiceTable: React.FC<DiceTableProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onSwitchToChinchiro && (
+              <button
+                onClick={onSwitchToChinchiro}
+                className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-[9px] font-black text-amber-200 active:scale-95 transition"
+              >
+                チンチロへ
+              </button>
+            )}
             <button
               onClick={() => setRulesOpen(true)}
               className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-sky-300 active:scale-95 transition"
