@@ -6,6 +6,11 @@ import { DaifugoTable } from './components/daifugo/DaifugoTable';
 import { LobbyScreen } from './components/LobbyScreen';
 import { PokerTable } from './components/poker/PokerTable';
 import {
+  type DaifugoRulesConfig,
+  loadDaifugoRules,
+  saveDaifugoRules,
+} from './games/daifugo/engine';
+import {
   type ConnectionStatus,
   createRealtimeTransport,
   type RealtimeTransport,
@@ -37,6 +42,9 @@ type AppView = 'lobby' | GameId;
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile>(() => loadPlayerProfile());
   const [roomConfig, setRoomConfig] = useState<RoomConfig>(() => loadRoomConfig());
+  const [daifugoRules, setDaifugoRules] = useState<DaifugoRulesConfig>(() =>
+    loadDaifugoRules()
+  );
   const [roomId, setRoomId] = useState<string>(() => {
     const fromUrl = getRoomIdFromUrl();
     const initial = fromUrl ?? generateRoomCode();
@@ -91,6 +99,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     saveRoomConfig(roomConfig);
   }, [roomConfig]);
+
+  useEffect(() => {
+    saveDaifugoRules(daifugoRules);
+  }, [daifugoRules]);
 
   useEffect(() => {
     setRoomIdInUrl(roomId);
@@ -343,6 +355,8 @@ export const App: React.FC = () => {
         {toastBanner}
         <DaifugoTable
           profile={profile}
+          rules={daifugoRules}
+          onChangeRules={setDaifugoRules}
           onExitToLobby={() => setView('lobby')}
           onSyncBankroll={handleSyncBankroll}
         />
@@ -383,6 +397,7 @@ export const App: React.FC = () => {
         profile={profile}
         roomId={roomId}
         roomConfig={roomConfig}
+        daifugoRules={daifugoRules}
         transportLabel={transport.label}
         connectionStatus={connectionStatus}
         connectedPeerCount={Math.max(1, connectedPeers.length)}
@@ -390,6 +405,7 @@ export const App: React.FC = () => {
         onSelectGame={setSelectedGame}
         onUpdateName={handleUpdateName}
         onUpdateConfig={setRoomConfig}
+        onUpdateDaifugoRules={setDaifugoRules}
         onRegenerateRoom={handleRegenerateRoom}
         onJoinRoomCode={handleJoinRoomCode}
         onDepositToVault={handleDepositToVault}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Cloud,
   Coins,
@@ -12,12 +13,17 @@ import {
   RefreshCw,
   Settings2,
   ShieldAlert,
+  Sliders,
   Sparkles,
   Swords,
   Trophy,
   Users,
   Wifi,
 } from 'lucide-react';
+import {
+  DAIFUGO_RULE_META,
+  type DaifugoRulesConfig,
+} from '../games/daifugo/engine';
 import { GAME_LIST, GAME_REGISTRY } from '../games/registry';
 import type { ConnectionStatus } from '../realtime';
 import {
@@ -32,6 +38,7 @@ import type {
   RoomConfig,
 } from '../types/lounge';
 import { CloudAccountModal } from './CloudAccountModal';
+import { GameRulesModal } from './GameRulesModal';
 import { RealtimeSettingsModal } from './RealtimeSettingsModal';
 import { VaultModal } from './VaultModal';
 
@@ -39,6 +46,7 @@ interface LobbyScreenProps {
   profile: PlayerProfile;
   roomId: string;
   roomConfig: RoomConfig;
+  daifugoRules: DaifugoRulesConfig;
   transportLabel: string;
   connectionStatus: ConnectionStatus;
   connectedPeerCount: number;
@@ -46,6 +54,7 @@ interface LobbyScreenProps {
   onSelectGame: (game: GameId) => void;
   onUpdateName: (name: string) => void;
   onUpdateConfig: (config: RoomConfig) => void;
+  onUpdateDaifugoRules: (rules: DaifugoRulesConfig) => void;
   onRegenerateRoom: () => void;
   onJoinRoomCode: (code: string) => void;
   onDepositToVault: (amount: number) => void;
@@ -60,6 +69,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   profile,
   roomId,
   roomConfig,
+  daifugoRules,
   transportLabel,
   connectionStatus,
   connectedPeerCount,
@@ -67,6 +77,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onSelectGame,
   onUpdateName,
   onUpdateConfig,
+  onUpdateDaifugoRules,
   onRegenerateRoom,
   onJoinRoomCode,
   onDepositToVault,
@@ -82,6 +93,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showRoomJoin, setShowRoomJoin] = useState(false);
   const [realtimeModalOpen, setRealtimeModalOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [cloudModal, setCloudModal] = useState<{
     open: boolean;
     tab: 'account' | 'ranking';
@@ -443,7 +455,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           {/* Selected Game Detail & Launch Card */}
           <div className="rounded-2xl bg-gradient-to-b from-[#101a3b] to-[#090f22] border border-cyan-400/30 p-4 flex flex-col gap-3.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)]">
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <div className="inline-flex items-center gap-1 text-[10px] font-black tracking-wider text-cyan-300 bg-cyan-500/15 border border-cyan-400/30 px-2 py-0.5 rounded-full mb-1.5">
                   <Sparkles className="w-3 h-3" />
                   {currentGameDef.titleEn}
@@ -455,12 +467,75 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   {currentGameDef.subtitle}
                 </p>
               </div>
-              {selectedGame === 'daifugo' ? (
-                <Swords className="w-7 h-7 text-amber-400 shrink-0" />
-              ) : (
-                <Crown className="w-7 h-7 text-amber-400 shrink-0" />
-              )}
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                {selectedGame === 'daifugo' ? (
+                  <Swords className="w-6 h-6 text-amber-400" />
+                ) : (
+                  <Crown className="w-6 h-6 text-amber-400" />
+                )}
+                <button
+                  onClick={() => setRulesModalOpen(true)}
+                  className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/40 text-[10px] font-black text-cyan-200 flex items-center gap-1 active:scale-95 transition whitespace-nowrap"
+                >
+                  {selectedGame === 'daifugo' ? (
+                    <>
+                      <Sliders className="w-3 h-3 text-amber-300" />
+                      ルール確認/設定
+                    </>
+                  ) : (
+                    <>
+                      <BookOpen className="w-3 h-3 text-cyan-300" />
+                      ルール確認
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
+
+            {selectedGame === 'daifugo' && (
+              <div className="rounded-xl bg-[#060a18]/90 border border-amber-400/25 p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black text-amber-300">
+                    採用ローカルルール（タップでON/OFF）
+                  </span>
+                  <button
+                    onClick={() => setRulesModalOpen(true)}
+                    className="text-[10px] text-cyan-300 hover:underline font-bold"
+                  >
+                    詳細解説 →
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {DAIFUGO_RULE_META.map((rule) => {
+                    const active = daifugoRules[rule.key];
+                    return (
+                      <button
+                        key={rule.key}
+                        type="button"
+                        onClick={() => {
+                          const next = { ...daifugoRules, [rule.key]: !active };
+                          if (rule.key === 'jokers' && !next.jokers) {
+                            next.spade3Return = false;
+                          }
+                          if (rule.key === 'spade3Return' && next.spade3Return) {
+                            next.jokers = true;
+                          }
+                          onUpdateDaifugoRules(next);
+                        }}
+                        className={`py-1.5 px-2 rounded-lg text-[10px] font-black border transition active:scale-95 flex items-center justify-between gap-1 ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : 'bg-slate-900/70 border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        <span className="truncate">{rule.shortJa}</span>
+                        <span className="text-[8px]">{active ? 'ON' : 'OFF'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {selectedGame === 'poker' && (
               <div className="grid grid-cols-2 gap-2.5 bg-[#060a18]/90 rounded-xl p-3 border border-slate-800/90">
@@ -553,6 +628,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         open={realtimeModalOpen}
         onClose={() => setRealtimeModalOpen(false)}
         onSaved={onRealtimeConfigChanged}
+      />
+
+      <GameRulesModal
+        open={rulesModalOpen}
+        gameId={selectedGame}
+        onClose={() => setRulesModalOpen(false)}
+        daifugoRules={daifugoRules}
+        onChangeDaifugoRules={onUpdateDaifugoRules}
       />
     </div>
   );

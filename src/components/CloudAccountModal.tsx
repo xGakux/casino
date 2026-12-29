@@ -314,7 +314,7 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
                 </button>
               </div>
               <span className="text-[9px] text-slate-500">
-                {leaderboardSource === 'supabase' ? '☁️ GLOBAL' : 'LOCAL + RIVALS'}
+                {leaderboardSource === 'supabase' ? '☁️ GLOBAL' : 'PLAYERS ONLY'}
               </span>
             </div>
 

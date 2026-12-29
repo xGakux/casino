@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowLeft, Coins, Layers, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Coins, HelpCircle, Layers, Play, RotateCcw, Sparkles } from 'lucide-react';
 import {
   type BaccaratBetSide,
   type BaccaratState,
@@ -9,6 +9,7 @@ import {
 import { DEFAULT_INITIAL_CHIPS, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PlayerProfile } from '../../types/lounge';
 import { sound } from '../../utils/sound';
+import { GameRulesModal } from '../GameRulesModal';
 import { PlayingCard } from '../poker/PlayingCard';
 
 interface BaccaratTableProps {
@@ -34,6 +35,7 @@ export const BaccaratTable: React.FC<BaccaratTableProps> = ({
   const [state, setState] = React.useState<BaccaratState>(() =>
     createInitialBaccaratState(profile.chips)
   );
+  const [rulesOpen, setRulesOpen] = React.useState(false);
   const lastRoundSyncedRef = useRef<number>(0);
 
   useEffect(() => {
@@ -124,11 +126,20 @@ export const BaccaratTable: React.FC<BaccaratTableProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40">
-            <Coins className="w-3.5 h-3.5 text-amber-400" />
-            <span className="text-sm font-black tabular-nums text-amber-300">
-              {state.chips.toLocaleString()}
-            </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setRulesOpen(true)}
+              className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-fuchsia-300 active:scale-95 transition"
+              title="ルール確認"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40">
+              <Coins className="w-3.5 h-3.5 text-amber-400" />
+              <span className="text-sm font-black tabular-nums text-amber-300">
+                {state.chips.toLocaleString()}
+              </span>
+            </div>
           </div>
         </header>
 
@@ -326,6 +337,11 @@ export const BaccaratTable: React.FC<BaccaratTableProps> = ({
             </div>
           )}
         </div>
+        <GameRulesModal
+          open={rulesOpen}
+          gameId="baccarat"
+          onClose={() => setRulesOpen(false)}
+        />
       </div>
     </div>
   );

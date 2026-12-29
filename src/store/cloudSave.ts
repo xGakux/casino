@@ -300,47 +300,7 @@ export interface LeaderboardEntry {
   chips: number;
   debtCount: number;
   handsWon: number;
-  isNpcSeed?: boolean;
 }
-
-const LOUNGE_RIVAL_SEEDS: LeaderboardEntry[] = [
-  {
-    username: 'VIP・カイザー',
-    totalWealth: 85000,
-    vaultChips: 65000,
-    chips: 20000,
-    debtCount: 0,
-    handsWon: 42,
-    isNpcSeed: true,
-  },
-  {
-    username: 'クイーン・レイナ',
-    totalWealth: 54000,
-    vaultChips: 34000,
-    chips: 20000,
-    debtCount: 0,
-    handsWon: 28,
-    isNpcSeed: true,
-  },
-  {
-    username: 'ブラフ魔・ジン',
-    totalWealth: 31500,
-    vaultChips: 11500,
-    chips: 20000,
-    debtCount: 2,
-    handsWon: 19,
-    isNpcSeed: true,
-  },
-  {
-    username: 'カオス・ミオ',
-    totalWealth: 12000,
-    vaultChips: 0,
-    chips: 12000,
-    debtCount: 5,
-    handsWon: 11,
-    isNpcSeed: true,
-  },
-];
 
 export async function fetchLeaderboard(
   currentProfile?: PlayerProfile
@@ -383,9 +343,6 @@ export async function fetchLeaderboard(
 
   const db = loadLocalDb();
   const map = new Map<string, LeaderboardEntry>();
-  for (const seed of LOUNGE_RIVAL_SEEDS) {
-    map.set(seed.username.toLowerCase(), seed);
-  }
   for (const rec of Object.values(db)) {
     map.set(rec.username.toLowerCase(), {
       username: rec.username,

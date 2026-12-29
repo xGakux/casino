@@ -1,6 +1,104 @@
 import type { PersonalityType, Rank, Suit } from '../../types/poker';
 import { generateCpuIdentity, PERSONALITIES } from '../poker/cpuProfiles';
-import { RANKS, shuffleCards, SUITS } from '../poker/deck';
+import { RANKS, shuffleCards, SUITS, suitToSymbol } from '../poker/deck';
+
+export interface DaifugoRulesConfig {
+  /** 同数字4枚出しで強さ反転 */
+  revolution: boolean;
+  /** 8を出すと強制的に場を流して親継続 */
+  eightCut: boolean;
+  /** ジョーカー（最強単騎＆ワイルドカード）あり */
+  jokers: boolean;
+  /** ジョーカー単騎に ♠3 で勝って場を流せる */
+  spade3Return: boolean;
+  /** J(11)を出すと場が流れるまで一時革命 */
+  elevenBack: boolean;
+  /** 同じマークが2回続くと場が流れるまでスート縛り発生 */
+  suitBind: boolean;
+}
+
+export const DEFAULT_DAIFUGO_RULES: DaifugoRulesConfig = {
+  revolution: true,
+  eightCut: true,
+  jokers: true,
+  spade3Return: true,
+  elevenBack: false,
+  suitBind: false,
+};
+
+export const DAIFUGO_RULE_META: {
+  key: keyof DaifugoRulesConfig;
+  labelJa: string;
+  shortJa: string;
+  descJa: string;
+}[] = [
+  {
+    key: 'revolution',
+    labelJa: '革命（4枚出し）',
+    shortJa: '革命',
+    descJa: '同じ数字を4枚以上出すとカードの強さが反転（3最強・2最弱）。もう一度4枚で革命返し。',
+  },
+  {
+    key: 'eightCut',
+    labelJa: '8切り',
+    shortJa: '8切り',
+    descJa: '8を含むカードを出すと強制的に場を流し、自分の親番から続けられます。',
+  },
+  {
+    key: 'jokers',
+    labelJa: 'ジョーカーあり',
+    shortJa: 'ジョーカー',
+    descJa: '1デッキにつき2枚のジョーカーを使用。単騎最強＆ペア等のワイルドカードになります。',
+  },
+  {
+    key: 'spade3Return',
+    labelJa: 'スペ3返し',
+    shortJa: '♠3返し',
+    descJa: 'ジョーカー単騎に対して「♠3」を出すと勝利し、場を流せます。',
+  },
+  {
+    key: 'elevenBack',
+    labelJa: '11バック（Jバック）',
+    shortJa: '11バック',
+    descJa: 'J（11）を出すと、その場が流れるまでの間だけカードの強さが一時反転します。',
+  },
+  {
+    key: 'suitBind',
+    labelJa: 'スート縛り',
+    shortJa: '縛り',
+    descJa: '同じマークのカードが2回連続で出ると、場が流れるまで同じマークしか出せなくなります。',
+  },
+];
+
+const DAIFUGO_RULES_KEY = 'neon_lounge_daifugo_rules_v1';
+
+export function loadDaifugoRules(): DaifugoRulesConfig {
+  try {
+    const raw = localStorage.getItem(DAIFUGO_RULES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DaifugoRulesConfig>;
+      return {
+        revolution: parsed.revolution ?? DEFAULT_DAIFUGO_RULES.revolution,
+        eightCut: parsed.eightCut ?? DEFAULT_DAIFUGO_RULES.eightCut,
+        jokers: parsed.jokers ?? DEFAULT_DAIFUGO_RULES.jokers,
+        spade3Return: parsed.spade3Return ?? DEFAULT_DAIFUGO_RULES.spade3Return,
+        elevenBack: parsed.elevenBack ?? DEFAULT_DAIFUGO_RULES.elevenBack,
+        suitBind: parsed.suitBind ?? DEFAULT_DAIFUGO_RULES.suitBind,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_DAIFUGO_RULES };
+}
+
+export function saveDaifugoRules(rules: DaifugoRulesConfig): void {
+  try {
+    localStorage.setItem(DAIFUGO_RULES_KEY, JSON.stringify(rules));
+  } catch {
+    // ignore
+  }
+}
 
 export interface DaifugoCard {
   id: string;
@@ -17,8 +115,12 @@ export interface DaifugoPlay {
   cards: DaifugoCard[];
   effectiveStrength: number;
   count: number;
+  isPureJokerSingle: boolean;
+  suitsSignature: Suit[];
   isEightCut: boolean;
   triggersRevolution: boolean;
+  triggersElevenBack: boolean;
+  isSpade3Return: boolean;
 }
 
 export interface DaifugoPlayer {
@@ -32,7 +134,7 @@ export interface DaifugoPlayer {
   chips: number;
   hand: DaifugoCard[];
   passed: boolean;
-  finishRank: number | null; // 1 = 大富豪, 2 = 富豪...
+  finishRank: number | null;
   wonChips: number;
   speech?: string;
   speechId?: number;
@@ -42,11 +144,14 @@ export interface DaifugoPlayer {
 export interface DaifugoGameState {
   roundNumber: number;
   phase: 'idle' | 'playing' | 'finished';
+  rules: DaifugoRulesConfig;
   players: DaifugoPlayer[];
   activePlayerIndex: number;
   tablePlay: DaifugoPlay | null;
   lastPlayerId: string | null;
   revolution: boolean;
+  elevenBackActive: boolean;
+  boundSuits: Suit[] | null;
   deckCount: number;
   ante: number;
   pot: number;
@@ -56,12 +161,18 @@ export interface DaifugoGameState {
   cpuCounter: number;
 }
 
-/** Converts standard playing card rank (2..14) to Daifugo power (3=3..A=14, 2=15, Joker=16). */
-export function getCardPower(card: DaifugoCard, revolution: boolean): number {
-  if (card.isJoker) return 100; // Joker is always strongest
+export function isStrengthReversed(
+  revolution: boolean,
+  elevenBackActive: boolean
+): boolean {
+  return revolution !== elevenBackActive;
+}
+
+/** Converts standard playing card rank to Daifugo power (3=3..A=14, 2=15, Joker=100). */
+export function getCardPower(card: DaifugoCard, reversed: boolean): number {
+  if (card.isJoker) return 100;
   const normal = card.rank === 2 ? 15 : card.rank; // 3..15
-  if (!revolution) return normal;
-  // Reversed: 3(3)->15, 4(4)->14 ... 2(15)->3
+  if (!reversed) return normal;
   return 18 - normal;
 }
 
@@ -83,20 +194,19 @@ export function daifugoRankLabel(card: DaifugoCard): string {
   }
 }
 
-export function sortHand(hand: DaifugoCard[], revolution: boolean): DaifugoCard[] {
+export function sortHand(hand: DaifugoCard[], reversed: boolean): DaifugoCard[] {
   return [...hand].sort((a, b) => {
-    const diff = getCardPower(a, revolution) - getCardPower(b, revolution);
+    const diff = getCardPower(a, reversed) - getCardPower(b, reversed);
     if (diff !== 0) return diff;
     return a.suit.localeCompare(b.suit);
   });
 }
 
 export function calculateDaifugoDeckCount(playerCount: number): number {
-  // Aim for at least 8 cards per player (54 cards per deck including 2 jokers)
-  return Math.max(1, Math.ceil((playerCount * 9) / 54));
+  return Math.max(1, Math.ceil((playerCount * 9) / 52));
 }
 
-function createDaifugoDeck(deckCount: number): DaifugoCard[] {
+function createDaifugoDeck(deckCount: number, includeJokers: boolean): DaifugoCard[] {
   const cards: DaifugoCard[] = [];
   for (let d = 0; d < deckCount; d++) {
     for (const suit of SUITS) {
@@ -110,108 +220,158 @@ function createDaifugoDeck(deckCount: number): DaifugoCard[] {
         });
       }
     }
-    // 2 Jokers per deck
-    cards.push({
-      id: `df-d${d}-joker-1`,
-      suit: 'joker',
-      rank: 16,
-      isJoker: true,
-      deckIndex: d,
-    });
-    cards.push({
-      id: `df-d${d}-joker-2`,
-      suit: 'joker',
-      rank: 16,
-      isJoker: true,
-      deckIndex: d,
-    });
+    if (includeJokers) {
+      cards.push({
+        id: `df-d${d}-joker-1`,
+        suit: 'joker',
+        rank: 16,
+        isJoker: true,
+        deckIndex: d,
+      });
+      cards.push({
+        id: `df-d${d}-joker-2`,
+        suit: 'joker',
+        rank: 16,
+        isJoker: true,
+        deckIndex: d,
+      });
+    }
   }
   return shuffleCards(cards);
 }
 
-/** Validates whether selected cards form a legal Daifugo play against the current table. */
+function extractSuitsSignature(cards: DaifugoCard[]): Suit[] {
+  return cards
+    .filter((c): c is DaifugoCard & { suit: Suit } => !c.isJoker)
+    .map((c) => c.suit)
+    .sort();
+}
+
+function matchesBoundSuits(cards: DaifugoCard[], boundSuits: Suit[]): boolean {
+  const nonJokers = cards.filter((c) => !c.isJoker);
+  const jokerCount = cards.length - nonJokers.length;
+  const remaining = [...boundSuits];
+
+  for (const c of nonJokers) {
+    const idx = remaining.indexOf(c.suit as Suit);
+    if (idx === -1) return false;
+    remaining.splice(idx, 1);
+  }
+  return remaining.length <= jokerCount;
+}
+
+/** Validates whether selected cards form a legal Daifugo play under the active rules. */
 export function validateDaifugoSelection(
   selected: DaifugoCard[],
   tablePlay: DaifugoPlay | null,
-  revolution: boolean
+  revolution: boolean,
+  rules: DaifugoRulesConfig = DEFAULT_DAIFUGO_RULES,
+  elevenBackActive = false,
+  boundSuits: Suit[] | null = null
 ): {
   valid: boolean;
   reason?: string;
   effectiveStrength: number;
   isEightCut: boolean;
   triggersRevolution: boolean;
+  triggersElevenBack: boolean;
+  isSpade3Return: boolean;
 } {
+  const invalid = (reason: string) => ({
+    valid: false,
+    reason,
+    effectiveStrength: 0,
+    isEightCut: false,
+    triggersRevolution: false,
+    triggersElevenBack: false,
+    isSpade3Return: false,
+  });
+
   if (selected.length === 0) {
-    return {
-      valid: false,
-      reason: 'カードを選択してください',
-      effectiveStrength: 0,
-      isEightCut: false,
-      triggersRevolution: false,
-    };
+    return invalid('カードを選択してください');
   }
 
   const nonJokers = selected.filter((c) => !c.isJoker);
-  // Check same-rank set (jokers act as wildcards)
   if (nonJokers.length > 0) {
     const baseRank = nonJokers[0].rank;
-    const allSameRank = nonJokers.every((c) => c.rank === baseRank);
-    if (!allSameRank) {
-      return {
-        valid: false,
-        reason: '同じ数字のカード（またはジョーカー）を組み合わせてください',
-        effectiveStrength: 0,
-        isEightCut: false,
-        triggersRevolution: false,
-      };
+    if (!nonJokers.every((c) => c.rank === baseRank)) {
+      return invalid('同じ数字のカード（またはジョーカー）を組み合わせてください');
     }
   }
 
   if (tablePlay && selected.length !== tablePlay.count) {
+    return invalid(`場と同じ ${tablePlay.count} 枚で出す必要があります`);
+  }
+
+  // Check Spade 3 Return against a single Joker
+  const isSpade3Single =
+    selected.length === 1 &&
+    !selected[0].isJoker &&
+    selected[0].suit === 'spades' &&
+    selected[0].rank === 3;
+
+  if (
+    rules.spade3Return &&
+    tablePlay &&
+    tablePlay.isPureJokerSingle &&
+    isSpade3Single
+  ) {
     return {
-      valid: false,
-      reason: `場と同じ ${tablePlay.count} 枚で出す必要があります`,
-      effectiveStrength: 0,
+      valid: true,
+      effectiveStrength: 101,
       isEightCut: false,
       triggersRevolution: false,
+      triggersElevenBack: false,
+      isSpade3Return: true,
     };
   }
 
+  // Suit Bind check (if active on current table)
+  if (rules.suitBind && tablePlay && boundSuits && boundSuits.length > 0) {
+    if (!matchesBoundSuits(selected, boundSuits)) {
+      const sym = boundSuits.map(suitToSymbol).join('');
+      return invalid(`スート縛り中（${sym}）！同じマークで出してください`);
+    }
+  }
+
+  const reversed = isStrengthReversed(revolution, elevenBackActive);
   const effectiveStrength =
-    nonJokers.length > 0
-      ? getCardPower(nonJokers[0], revolution)
-      : 100; // pure Joker(s)
+    nonJokers.length > 0 ? getCardPower(nonJokers[0], reversed) : 100;
 
   if (tablePlay && effectiveStrength <= tablePlay.effectiveStrength) {
-    return {
-      valid: false,
-      reason: revolution
-        ? '革命中です！場より小さい数字を出してください'
-        : '場のカードより強いカードを出してください',
-      effectiveStrength,
-      isEightCut: false,
-      triggersRevolution: false,
-    };
+    return invalid(
+      reversed
+        ? '強さ反転中（革命/11バック）！場より小さい数字を出してください'
+        : '場のカードより強いカードを出してください'
+    );
   }
 
-  const isEightCut = nonJokers.some((c) => c.rank === 8);
-  const triggersRevolution = selected.length >= 4;
+  const isEightCut = rules.eightCut && nonJokers.some((c) => c.rank === 8);
+  const triggersRevolution = rules.revolution && selected.length >= 4;
+  const triggersElevenBack =
+    rules.elevenBack && nonJokers.some((c) => c.rank === 11);
 
   return {
     valid: true,
     effectiveStrength,
     isEightCut,
     triggersRevolution,
+    triggersElevenBack,
+    isSpade3Return: false,
   };
 }
 
-/** Finds all legal plays for a given hand (sorted weakest-first). */
+/** Finds all legal plays for a given hand under active rules (sorted weakest-first). */
 export function findLegalPlays(
   hand: DaifugoCard[],
   tablePlay: DaifugoPlay | null,
-  revolution: boolean
+  revolution: boolean,
+  rules: DaifugoRulesConfig = DEFAULT_DAIFUGO_RULES,
+  elevenBackActive = false,
+  boundSuits: Suit[] | null = null
 ): DaifugoCard[][] {
-  const sorted = sortHand(hand, revolution);
+  const reversed = isStrengthReversed(revolution, elevenBackActive);
+  const sorted = sortHand(hand, reversed);
   const jokers = sorted.filter((c) => c.isJoker);
   const byRank = new Map<number, DaifugoCard[]>();
 
@@ -226,37 +386,78 @@ export function findLegalPlays(
   const requiredCount = tablePlay?.count ?? null;
 
   for (const [, group] of byRank.entries()) {
-    const maxLen = group.length + jokers.length;
+    // If suitBind is active, prefer ordering matching suits first
+    const orderedGroup = boundSuits
+      ? [...group].sort((a, b) => {
+          const aMatch = boundSuits.includes(a.suit as Suit) ? 0 : 1;
+          const bMatch = boundSuits.includes(b.suit as Suit) ? 0 : 1;
+          return aMatch - bMatch;
+        })
+      : group;
+
+    const maxLen = orderedGroup.length + jokers.length;
     const minLen = requiredCount ?? 1;
     const endLen = requiredCount ?? Math.min(4, maxLen);
 
     for (let len = minLen; len <= endLen; len++) {
       if (len > maxLen) continue;
-      const takeNatural = Math.min(group.length, len);
+      const takeNatural = Math.min(orderedGroup.length, len);
       const needJokers = len - takeNatural;
-      const combo = [...group.slice(0, takeNatural), ...jokers.slice(0, needJokers)];
-      const check = validateDaifugoSelection(combo, tablePlay, revolution);
-      if (check.valid) {
+      const combo = [
+        ...orderedGroup.slice(0, takeNatural),
+        ...jokers.slice(0, needJokers),
+      ];
+      if (
+        validateDaifugoSelection(
+          combo,
+          tablePlay,
+          revolution,
+          rules,
+          elevenBackActive,
+          boundSuits
+        ).valid
+      ) {
         candidates.push(combo);
       }
     }
   }
 
-  // Pure joker play
   if (jokers.length > 0) {
     const jokerCount = requiredCount ?? 1;
     if (jokers.length >= jokerCount) {
       const combo = jokers.slice(0, jokerCount);
-      if (validateDaifugoSelection(combo, tablePlay, revolution).valid) {
+      if (
+        validateDaifugoSelection(
+          combo,
+          tablePlay,
+          revolution,
+          rules,
+          elevenBackActive,
+          boundSuits
+        ).valid
+      ) {
         candidates.push(combo);
       }
     }
   }
 
   candidates.sort((a, b) => {
-    const va = validateDaifugoSelection(a, tablePlay, revolution);
-    const vb = validateDaifugoSelection(b, tablePlay, revolution);
-    // Prefer larger sets when leading, otherwise weakest valid power
+    const va = validateDaifugoSelection(
+      a,
+      tablePlay,
+      revolution,
+      rules,
+      elevenBackActive,
+      boundSuits
+    );
+    const vb = validateDaifugoSelection(
+      b,
+      tablePlay,
+      revolution,
+      rules,
+      elevenBackActive,
+      boundSuits
+    );
     if (!tablePlay && b.length !== a.length) return b.length - a.length;
     return va.effectiveStrength - vb.effectiveStrength;
   });
@@ -270,8 +471,10 @@ export function createInitialDaifugoState(params: {
   humanChips: number;
   ante?: number;
   initialCpuCount?: number;
+  rules?: DaifugoRulesConfig;
 }): DaifugoGameState {
   const cpuCount = params.initialCpuCount ?? 3;
+  const rules = params.rules ?? loadDaifugoRules();
   const players: DaifugoPlayer[] = [
     {
       id: params.humanId,
@@ -327,17 +530,20 @@ export function createInitialDaifugoState(params: {
   return {
     roundNumber: 0,
     phase: 'idle',
+    rules,
     players,
     activePlayerIndex: 0,
     tablePlay: null,
     lastPlayerId: null,
     revolution: false,
+    elevenBackActive: false,
+    boundSuits: null,
     deckCount: calculateDaifugoDeckCount(players.length),
     ante: params.ante ?? 500,
     pot: 0,
     finishOrder: [],
     banner: null,
-    logs: ['大富豪テーブル準備完了！アンティを賭けて勝負しましょう。'],
+    logs: ['大富豪テーブル準備完了！ローカルルールはいつでも変更できます。'],
     cpuCounter,
   };
 }
@@ -388,11 +594,13 @@ export function addDaifugoCpu(
 
 export function startDaifugoRound(
   state: DaifugoGameState,
-  anteOverride?: number
+  anteOverride?: number,
+  rulesOverride?: DaifugoRulesConfig
 ): DaifugoGameState {
   const ante = anteOverride ?? state.ante;
+  const rules = rulesOverride ?? state.rules;
   const deckCount = calculateDaifugoDeckCount(state.players.length);
-  const deck = createDaifugoDeck(deckCount);
+  const deck = createDaifugoDeck(deckCount, rules.jokers);
 
   let pot = 0;
   const players: DaifugoPlayer[] = state.players.map((p) => {
@@ -411,7 +619,6 @@ export function startDaifugoRound(
     };
   });
 
-  // Deal evenly (cap at 13 cards per player if huge multi-deck)
   const cardsPerPlayer = Math.min(13, Math.floor(deck.length / players.length));
   for (let c = 0; c < cardsPerPlayer; c++) {
     for (let i = 0; i < players.length; i++) {
@@ -424,7 +631,6 @@ export function startDaifugoRound(
     p.hand = sortHand(p.hand, false);
   }
 
-  // Player holding 3 of diamonds (or first player) starts
   let starter = players.findIndex((p) =>
     p.hand.some((c) => !c.isJoker && c.suit === 'diamonds' && c.rank === 3)
   );
@@ -434,11 +640,14 @@ export function startDaifugoRound(
     ...state,
     roundNumber: state.roundNumber + 1,
     phase: 'playing',
+    rules,
     players,
     activePlayerIndex: starter,
     tablePlay: null,
     lastPlayerId: null,
     revolution: false,
+    elevenBackActive: false,
+    boundSuits: null,
     deckCount,
     ante,
     pot,
@@ -478,7 +687,6 @@ function finalizeDaifugoRound(
   finishOrder: string[],
   logs: string[]
 ): DaifugoGameState {
-  // Append remaining unfinished player(s) as lowest rank (大貧民)
   const finalOrder = [...finishOrder];
   for (const p of players) {
     if (!finalOrder.includes(p.id)) {
@@ -517,6 +725,8 @@ function finalizeDaifugoRound(
     phase: 'finished',
     players: updated,
     tablePlay: null,
+    elevenBackActive: false,
+    boundSuits: null,
     finishOrder: finalOrder,
     banner: {
       id: `df-win-${Date.now()}`,
@@ -541,12 +751,43 @@ export function playDaifugoCards(
   if (!actor || actor.id !== playerId) return state;
 
   const selected = actor.hand.filter((c) => cardIds.includes(c.id));
-  const check = validateDaifugoSelection(selected, state.tablePlay, state.revolution);
+  const check = validateDaifugoSelection(
+    selected,
+    state.tablePlay,
+    state.revolution,
+    state.rules,
+    state.elevenBackActive,
+    state.boundSuits
+  );
   if (!check.valid) return state;
 
   let revolution = state.revolution;
+  let elevenBackActive = state.elevenBackActive;
+  let boundSuits = state.boundSuits;
   let banner = state.banner;
   let logs = [...state.logs];
+
+  const suitsSig = extractSuitsSignature(selected);
+
+  // Check Suit Bind activation (same exact non-joker suit signature twice in a row)
+  if (
+    state.rules.suitBind &&
+    !boundSuits &&
+    state.tablePlay &&
+    suitsSig.length === selected.length &&
+    state.tablePlay.suitsSignature.length === suitsSig.length &&
+    suitsSig.every((s, idx) => s === state.tablePlay!.suitsSignature[idx])
+  ) {
+    boundSuits = suitsSig;
+    const sym = suitsSig.map(suitToSymbol).join('');
+    banner = {
+      id: `df-bind-${Date.now()}`,
+      title: `🔒 スート縛り (${sym})`,
+      subtitle: `場が流れるまで ${sym} のみ出せます！`,
+      accent: '#38bdf8',
+    };
+    logs = [`🔒 スート縛り発生 (${sym})！`, ...logs];
+  }
 
   if (check.triggersRevolution) {
     revolution = !revolution;
@@ -557,6 +798,14 @@ export function playDaifugoCards(
       accent: '#f43f5e',
     };
     logs = [`⚡ ${actor.name} が革命を起こした！`, ...logs];
+  } else if (check.isSpade3Return) {
+    banner = {
+      id: `df-s3-${Date.now()}`,
+      title: '♠️ スペ3返し！！',
+      subtitle: `${actor.name} がジョーカーを撃破して場を流した！`,
+      accent: '#22d3ee',
+    };
+    logs = [`♠️ ${actor.name} がスペ3返しで場を流した！`, ...logs];
   } else if (check.isEightCut) {
     banner = {
       id: `df-8cut-${Date.now()}`,
@@ -565,15 +814,32 @@ export function playDaifugoCards(
       accent: '#22d3ee',
     };
     logs = [`✂️ ${actor.name} が8切りで場を流した！`, ...logs];
+  } else if (check.triggersElevenBack && !elevenBackActive) {
+    elevenBackActive = true;
+    banner = {
+      id: `df-11b-${Date.now()}`,
+      title: '🔄 11バック発動！',
+      subtitle: '場が流れるまでカードの強さが反転！',
+      accent: '#a855f7',
+    };
+    logs = [`🔄 ${actor.name} が11バックを発動！`, ...logs];
   }
 
   const labelText = selected.map(daifugoRankLabel).join('・');
   logs = [`${actor.name} が [${labelText}] を出した`, ...logs];
 
+  const clearsTableImmediately = check.isEightCut || check.isSpade3Return;
+  if (clearsTableImmediately) {
+    elevenBackActive = false;
+    boundSuits = null;
+  }
+
+  const reversed = isStrengthReversed(revolution, elevenBackActive);
+
   const finishOrder = [...state.finishOrder];
   const remainingHand = sortHand(
     actor.hand.filter((c) => !cardIds.includes(c.id)),
-    revolution
+    reversed
   );
   const justFinished = remainingHand.length === 0;
   if (justFinished) {
@@ -582,7 +848,8 @@ export function playDaifugoCards(
   }
 
   const players = state.players.map((p, idx) => {
-    const handSorted = idx === state.activePlayerIndex ? remainingHand : sortHand(p.hand, revolution);
+    const handSorted =
+      idx === state.activePlayerIndex ? remainingHand : sortHand(p.hand, reversed);
     if (idx === state.activePlayerIndex) {
       return {
         ...p,
@@ -592,8 +859,12 @@ export function playDaifugoCards(
         isThinking: false,
         speech: check.triggersRevolution
           ? '革命だぁ！！'
+          : check.isSpade3Return
+          ? 'スペ3返しだ！'
           : check.isEightCut
           ? '8切りで流すぜ！'
+          : check.triggersElevenBack
+          ? '11バック！'
           : justFinished
           ? '上がり！！'
           : p.isCpu
@@ -605,19 +876,19 @@ export function playDaifugoCards(
     return {
       ...p,
       hand: handSorted,
-      passed: check.isEightCut ? false : p.passed,
+      passed: clearsTableImmediately ? false : p.passed,
       isThinking: false,
     };
   });
 
-  // Check if only 1 (or 0) players remain with cards
-  const remainingPlayers = players.filter((p) => p.finishRank === null && p.hand.length > 0);
+  const remainingPlayers = players.filter(
+    (p) => p.finishRank === null && p.hand.length > 0
+  );
   if (remainingPlayers.length <= 1) {
     return finalizeDaifugoRound(state, players, finishOrder, logs);
   }
 
-  // 8-cut clears table and keeps turn on actor (or next active if actor just finished)
-  if (check.isEightCut) {
+  if (clearsTableImmediately) {
     const nextIdx = justFinished
       ? findNextActivePlayer(players, state.activePlayerIndex, false)
       : state.activePlayerIndex;
@@ -628,6 +899,8 @@ export function playDaifugoCards(
       tablePlay: null,
       lastPlayerId: null,
       revolution,
+      elevenBackActive: false,
+      boundSuits: null,
       finishOrder,
       banner,
       logs: logs.slice(0, 30),
@@ -640,14 +913,21 @@ export function playDaifugoCards(
     cards: selected,
     effectiveStrength: check.effectiveStrength,
     count: selected.length,
+    isPureJokerSingle: selected.length === 1 && selected[0].isJoker,
+    suitsSignature: suitsSig,
     isEightCut: false,
     triggersRevolution: check.triggersRevolution,
+    triggersElevenBack: check.triggersElevenBack,
+    isSpade3Return: false,
   };
 
   const nextIdx = findNextActivePlayer(players, state.activePlayerIndex, true);
   if (nextIdx === -1 || players[nextIdx].id === actor.id) {
-    // Everyone else passed -> clear table
-    const clearedPlayers = players.map((p) => ({ ...p, passed: false }));
+    const clearedPlayers = players.map((p) => ({
+      ...p,
+      passed: false,
+      hand: sortHand(p.hand, revolution),
+    }));
     const leadIdx = justFinished
       ? findNextActivePlayer(clearedPlayers, state.activePlayerIndex, false)
       : state.activePlayerIndex;
@@ -658,6 +938,8 @@ export function playDaifugoCards(
       tablePlay: null,
       lastPlayerId: null,
       revolution,
+      elevenBackActive: false,
+      boundSuits: null,
       finishOrder,
       banner,
       logs: ['場が流れました', ...logs].slice(0, 30),
@@ -671,6 +953,8 @@ export function playDaifugoCards(
     tablePlay: newPlay,
     lastPlayerId: actor.id,
     revolution,
+    elevenBackActive,
+    boundSuits,
     finishOrder,
     banner,
     logs: logs.slice(0, 30),
@@ -698,7 +982,6 @@ export function passDaifugoTurn(
       : { ...p, isThinking: false }
   );
 
-  // Check if all other unfinished players have passed (or only lastPlayer remains unpassed)
   const unpassed = players.filter(
     (p) => p.finishRank === null && p.hand.length > 0 && !p.passed
   );
@@ -708,7 +991,11 @@ export function passDaifugoTurn(
     (unpassed.length === 1 && unpassed[0].id === state.lastPlayerId);
 
   if (shouldClear) {
-    const cleared = players.map((p) => ({ ...p, passed: false }));
+    const cleared = players.map((p) => ({
+      ...p,
+      passed: false,
+      hand: sortHand(p.hand, state.revolution),
+    }));
     let nextLeader = cleared.findIndex(
       (p) => p.id === state.lastPlayerId && p.finishRank === null && p.hand.length > 0
     );
@@ -722,6 +1009,8 @@ export function passDaifugoTurn(
       activePlayerIndex: nextLeader >= 0 ? nextLeader : 0,
       tablePlay: null,
       lastPlayerId: null,
+      elevenBackActive: false,
+      boundSuits: null,
       logs: logs.slice(0, 30),
     };
   }
@@ -739,12 +1028,18 @@ export function decideDaifugoCpuMove(
   state: DaifugoGameState,
   player: DaifugoPlayer
 ): string[] | 'pass' {
-  const legal = findLegalPlays(player.hand, state.tablePlay, state.revolution);
+  const legal = findLegalPlays(
+    player.hand,
+    state.tablePlay,
+    state.revolution,
+    state.rules,
+    state.elevenBackActive,
+    state.boundSuits
+  );
   if (legal.length === 0) return 'pass';
 
   const personality = player.personality ?? 'balanced';
 
-  // Leading an empty table
   if (!state.tablePlay) {
     if (personality === 'chaos' || personality === 'bluffer') {
       const idx = Math.floor(Math.random() * Math.min(3, legal.length));
@@ -753,11 +1048,16 @@ export function decideDaifugoCpuMove(
     return legal[0].map((c) => c.id);
   }
 
-  // Tight player may pass if only very high card (2 or Joker) beats the table and still has many cards
   if (personality === 'tight' && player.hand.length > 4) {
     const weakest = legal[0];
-    const power = validateDaifugoSelection(weakest, state.tablePlay, state.revolution)
-      .effectiveStrength;
+    const power = validateDaifugoSelection(
+      weakest,
+      state.tablePlay,
+      state.revolution,
+      state.rules,
+      state.elevenBackActive,
+      state.boundSuits
+    ).effectiveStrength;
     if (power >= 15 && Math.random() < 0.55) {
       return 'pass';
     }

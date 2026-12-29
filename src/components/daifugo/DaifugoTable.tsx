@@ -4,6 +4,7 @@ import {
   Coins,
   Crown,
   Gauge,
+  HelpCircle,
   Layers,
   Play,
   RotateCcw,
@@ -14,13 +15,16 @@ import {
 import {
   addDaifugoCpu,
   createInitialDaifugoState,
+  DAIFUGO_RULE_META,
   type DaifugoCard,
   type DaifugoGameState,
   daifugoRankLabel,
+  type DaifugoRulesConfig,
   decideDaifugoCpuMove,
   findLegalPlays,
   getDaifugoTitle,
   getPersonalityShortLabel,
+  isStrengthReversed,
   passDaifugoTurn,
   playDaifugoCards,
   startDaifugoRound,
@@ -30,9 +34,12 @@ import { isRedSuit, suitToSymbol } from '../../games/poker/deck';
 import { DEFAULT_INITIAL_CHIPS, MAX_TABLE_CHIPS } from '../../store/storage';
 import type { PlayerProfile } from '../../types/lounge';
 import { sound } from '../../utils/sound';
+import { GameRulesModal } from '../GameRulesModal';
 
 interface DaifugoTableProps {
   profile: PlayerProfile;
+  rules: DaifugoRulesConfig;
+  onChangeRules: (rules: DaifugoRulesConfig) => void;
   onExitToLobby: () => void;
   onSyncBankroll: (update: {
     chips: number;
@@ -99,6 +106,8 @@ const DaifugoMiniCard: React.FC<{
 
 export const DaifugoTable: React.FC<DaifugoTableProps> = ({
   profile,
+  rules,
+  onChangeRules,
   onExitToLobby,
   onSyncBankroll,
 }) => {
@@ -109,11 +118,13 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
       humanChips: profile.chips,
       ante: 500,
       initialCpuCount: 3,
+      rules,
     })
   );
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [fastMode, setFastMode] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [activeBanner, setActiveBanner] = useState<DaifugoGameState['banner']>(null);
 
   const fastModeRef = useRef(fastMode);
@@ -140,8 +151,23 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
   );
 
   const selectionValidation = useMemo(
-    () => validateDaifugoSelection(selectedCards, state.tablePlay, state.revolution),
-    [selectedCards, state.tablePlay, state.revolution]
+    () =>
+      validateDaifugoSelection(
+        selectedCards,
+        state.tablePlay,
+        state.revolution,
+        state.rules,
+        state.elevenBackActive,
+        state.boundSuits
+      ),
+    [
+      selectedCards,
+      state.tablePlay,
+      state.revolution,
+      state.rules,
+      state.elevenBackActive,
+      state.boundSuits,
+    ]
   );
 
   // Banner auto-hide
@@ -231,11 +257,25 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
   }, []);
 
   const handleHint = useCallback(() => {
-    const legal = findLegalPlays(human.hand, state.tablePlay, state.revolution);
+    const legal = findLegalPlays(
+      human.hand,
+      state.tablePlay,
+      state.revolution,
+      state.rules,
+      state.elevenBackActive,
+      state.boundSuits
+    );
     if (legal.length === 0) return;
     sound.playCheck();
     setSelectedIds(legal[0].map((c) => c.id));
-  }, [human.hand, state.tablePlay, state.revolution]);
+  }, [
+    human.hand,
+    state.tablePlay,
+    state.revolution,
+    state.rules,
+    state.elevenBackActive,
+    state.boundSuits,
+  ]);
 
   const handlePlay = useCallback(() => {
     if (!selectionValidation.valid) return;
@@ -255,9 +295,21 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
     (ante?: number) => {
       sound.playCard();
       setSelectedIds([]);
-      setState((prev) => startDaifugoRound(prev, ante));
+      setState((prev) => startDaifugoRound(prev, ante, rules));
     },
-    []
+    [rules]
+  );
+
+  const handleUpdateRules = useCallback(
+    (nextRules: DaifugoRulesConfig) => {
+      onChangeRules(nextRules);
+      setState((prev) =>
+        prev.phase === 'idle' || prev.phase === 'finished'
+          ? { ...prev, rules: nextRules }
+          : prev
+      );
+    },
+    [onChangeRules]
   );
 
   const handleDebtRestart = useCallback(() => {
@@ -323,6 +375,13 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
             >
               <UserPlus className="w-3.5 h-3.5" />
               + CPU
+            </button>
+            <button
+              onClick={() => setRulesOpen(true)}
+              className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-amber-300 active:scale-95 transition"
+              title="ルール確認・カスタム設定"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => setFastMode((v) => !v)}
@@ -404,14 +463,40 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center my-1">
             <div className="w-full rounded-[38px] p-[5px] poker-rail">
               <div className="w-full rounded-[33px] poker-felt border border-amber-400/35 px-3 py-4 min-h-[168px] flex flex-col items-center justify-center gap-2.5">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <span className="px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-amber-400/40 text-[10px] font-black text-amber-300 flex items-center gap-1 tabular-nums">
                     <Coins className="w-3 h-3" />
                     POT {state.pot.toLocaleString()}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-700 text-[10px] font-bold text-slate-300">
-                    {state.revolution ? '2 < A < ... < 3 (革命)' : '3 < ... < A < 2 < JK'}
+                    {isStrengthReversed(state.revolution, state.elevenBackActive)
+                      ? '2 < A < ... < 3 (反転中)'
+                      : state.rules.jokers
+                      ? '3 < ... < A < 2 < JK'
+                      : '3 < ... < A < 2'}
                   </span>
+                  {state.elevenBackActive && (
+                    <span className="px-2 py-0.5 rounded-full bg-purple-500/25 border border-purple-400 text-[9px] font-black text-purple-200">
+                      🔄 11バック
+                    </span>
+                  )}
+                  {state.boundSuits && (
+                    <span className="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400 text-[9px] font-black text-sky-200">
+                      🔒 縛り {state.boundSuits.map(suitToSymbol).join('')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Active Local Rules Strip */}
+                <div className="flex flex-wrap justify-center gap-1">
+                  {DAIFUGO_RULE_META.filter((m) => state.rules[m.key]).map((m) => (
+                    <span
+                      key={m.key}
+                      className="px-1.5 py-0.5 rounded bg-slate-950/60 border border-slate-700/70 text-[8px] font-bold text-slate-300"
+                    >
+                      {m.shortJa}
+                    </span>
+                  ))}
                 </div>
 
                 {state.tablePlay ? (
@@ -596,6 +681,13 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
             </div>
           </div>
         )}
+        <GameRulesModal
+          open={rulesOpen}
+          gameId="daifugo"
+          onClose={() => setRulesOpen(false)}
+          daifugoRules={rules}
+          onChangeDaifugoRules={handleUpdateRules}
+        />
       </div>
     </div>
   );

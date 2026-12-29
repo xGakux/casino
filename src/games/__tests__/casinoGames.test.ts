@@ -16,6 +16,8 @@ import {
   calculateDaifugoDeckCount,
   createInitialDaifugoState,
   type DaifugoCard,
+  type DaifugoPlay,
+  DEFAULT_DAIFUGO_RULES,
   startDaifugoRound,
   validateDaifugoSelection,
 } from '../daifugo/engine';
@@ -57,6 +59,93 @@ describe('Daifugo engine', () => {
     state = startDaifugoRound(state, 500);
     expect(state.phase).toBe('playing');
     expect(state.pot).toBe(9 * 500);
+  });
+
+  it('respects custom Daifugo rules (spade 3 return, 11-back, suit bind, toggling rules off)', () => {
+    const jokerPlay: DaifugoPlay = {
+      playerId: 'cpu-1',
+      playerName: 'CPU',
+      cards: [{ id: 'jk', suit: 'joker', rank: 16, isJoker: true, deckIndex: 0 }],
+      effectiveStrength: 100,
+      count: 1,
+      isPureJokerSingle: true,
+      suitsSignature: [],
+      isEightCut: false,
+      triggersRevolution: false,
+      triggersElevenBack: false,
+      isSpade3Return: false,
+    };
+
+    const spade3: DaifugoCard[] = [
+      { id: 's3', suit: 'spades', rank: 3, isJoker: false, deckIndex: 0 },
+    ];
+
+    // Allowed when spade3Return is ON
+    const allowed = validateDaifugoSelection(spade3, jokerPlay, false, {
+      ...DEFAULT_DAIFUGO_RULES,
+      spade3Return: true,
+    });
+    expect(allowed.valid).toBe(true);
+    expect(allowed.isSpade3Return).toBe(true);
+
+    // Rejected when spade3Return is OFF
+    const blocked = validateDaifugoSelection(spade3, jokerPlay, false, {
+      ...DEFAULT_DAIFUGO_RULES,
+      spade3Return: false,
+    });
+    expect(blocked.valid).toBe(false);
+
+    // 11-back trigger check
+    const jack: DaifugoCard[] = [
+      { id: 'hj', suit: 'hearts', rank: 11, isJoker: false, deckIndex: 0 },
+    ];
+    expect(
+      validateDaifugoSelection(jack, null, false, {
+        ...DEFAULT_DAIFUGO_RULES,
+        elevenBack: true,
+      }).triggersElevenBack
+    ).toBe(true);
+
+    // Suit bind enforcement
+    const spadesFive: DaifugoCard[] = [
+      { id: 's5', suit: 'spades', rank: 5, isJoker: false, deckIndex: 0 },
+    ];
+    const heartsNine: DaifugoCard[] = [
+      { id: 'h9', suit: 'hearts', rank: 9, isJoker: false, deckIndex: 0 },
+    ];
+    const tableSpades4: DaifugoPlay = {
+      playerId: 'cpu-1',
+      playerName: 'CPU',
+      cards: [{ id: 's4', suit: 'spades', rank: 4, isJoker: false, deckIndex: 0 }],
+      effectiveStrength: 4,
+      count: 1,
+      isPureJokerSingle: false,
+      suitsSignature: ['spades'],
+      isEightCut: false,
+      triggersRevolution: false,
+      triggersElevenBack: false,
+      isSpade3Return: false,
+    };
+    expect(
+      validateDaifugoSelection(
+        heartsNine,
+        tableSpades4,
+        false,
+        { ...DEFAULT_DAIFUGO_RULES, suitBind: true },
+        false,
+        ['spades']
+      ).valid
+    ).toBe(false);
+    expect(
+      validateDaifugoSelection(
+        spadesFive,
+        tableSpades4,
+        false,
+        { ...DEFAULT_DAIFUGO_RULES, suitBind: true },
+        false,
+        ['spades']
+      ).valid
+    ).toBe(true);
   });
 });
 
