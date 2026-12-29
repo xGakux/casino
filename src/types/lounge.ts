@@ -1,4 +1,10 @@
-export type GameId = 'poker' | 'daifugo' | 'blackjack' | 'baccarat';
+export type GameId =
+  | 'poker'
+  | 'daifugo'
+  | 'blackjack'
+  | 'baccarat'
+  | 'roulette'
+  | 'dice';
 
 export const MAX_TABLE_CHIPS = 20000;
 

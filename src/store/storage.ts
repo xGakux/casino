@@ -98,20 +98,107 @@ export function setRoomIdInUrl(roomId: string): void {
   window.history.replaceState({}, '', url.toString());
 }
 
-const VALID_VIEWS = new Set(['lobby', 'poker', 'daifugo', 'blackjack', 'baccarat']);
+/**
+ * Repays outstanding debt using VIP Vault chips first, then active chips if needed.
+ * Automatically decrements debtCount proportionally (1 unit per 10,000 debt) and clears debt to 0 on full payoff.
+ */
+export function repayDebtFromBankroll(params: {
+  chips: number;
+  vaultChips: number;
+  totalDebt: number;
+  debtCount: number;
+  amount: number;
+}): {
+  chips: number;
+  vaultChips: number;
+  totalDebt: number;
+  debtCount: number;
+  repaid: number;
+  fullyPaidOff: boolean;
+} {
+  const effectiveDebt =
+    params.totalDebt > 0
+      ? params.totalDebt
+      : params.debtCount * DEFAULT_INITIAL_CHIPS;
+  if (effectiveDebt <= 0) {
+    return {
+      chips: params.chips,
+      vaultChips: params.vaultChips,
+      totalDebt: 0,
+      debtCount: 0,
+      repaid: 0,
+      fullyPaidOff: false,
+    };
+  }
+
+  const totalAvailable = Math.max(0, params.chips) + Math.max(0, params.vaultChips);
+  const repaid = Math.min(
+    effectiveDebt,
+    totalAvailable,
+    Math.max(0, Math.floor(params.amount))
+  );
+  if (repaid <= 0) {
+    return {
+      chips: params.chips,
+      vaultChips: params.vaultChips,
+      totalDebt: effectiveDebt,
+      debtCount: params.debtCount,
+      repaid: 0,
+      fullyPaidOff: false,
+    };
+  }
+
+  // Pay from VIP Vault first so player keeps active table chips when possible
+  const fromVault = Math.min(params.vaultChips, repaid);
+  const fromChips = repaid - fromVault;
+
+  const nextVault = params.vaultChips - fromVault;
+  const nextChips = params.chips - fromChips;
+  const nextDebt = effectiveDebt - repaid;
+  const nextDebtCount =
+    nextDebt <= 0 ? 0 : Math.max(1, Math.ceil(nextDebt / DEFAULT_INITIAL_CHIPS));
+
+  return {
+    chips: nextChips,
+    vaultChips: nextVault,
+    totalDebt: nextDebt,
+    debtCount: nextDebtCount,
+    repaid,
+    fullyPaidOff: nextDebt === 0,
+  };
+}
+
+const VALID_VIEWS = new Set([
+  'lobby',
+  'poker',
+  'daifugo',
+  'blackjack',
+  'baccarat',
+  'roulette',
+  'dice',
+]);
 const VIEW_STORAGE_KEY = 'neon_lounge_active_view_v1';
 
-export function loadActiveView(): 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat' {
+export type StoredView =
+  | 'lobby'
+  | 'poker'
+  | 'daifugo'
+  | 'blackjack'
+  | 'baccarat'
+  | 'roulette'
+  | 'dice';
+
+export function loadActiveView(): StoredView {
   if (typeof window === 'undefined') return 'lobby';
   const params = new URLSearchParams(window.location.search);
   const fromUrl = params.get('view');
   if (fromUrl && VALID_VIEWS.has(fromUrl)) {
-    return fromUrl as 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat';
+    return fromUrl as StoredView;
   }
   try {
     const saved = sessionStorage.getItem(VIEW_STORAGE_KEY);
     if (saved && VALID_VIEWS.has(saved)) {
-      return saved as 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat';
+      return saved as StoredView;
     }
   } catch {
     // ignore
@@ -119,9 +206,7 @@ export function loadActiveView(): 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 
   return 'lobby';
 }
 
-export function saveActiveView(
-  view: 'lobby' | 'poker' | 'daifugo' | 'blackjack' | 'baccarat'
-): void {
+export function saveActiveView(view: StoredView): void {
   if (typeof window === 'undefined') return;
   try {
     sessionStorage.setItem(VIEW_STORAGE_KEY, view);

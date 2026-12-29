@@ -3,8 +3,10 @@ import { Landmark } from 'lucide-react';
 import { BaccaratTable } from './components/baccarat/BaccaratTable';
 import { BlackjackTable } from './components/blackjack/BlackjackTable';
 import { DaifugoTable } from './components/daifugo/DaifugoTable';
+import { DiceTable } from './components/dice/DiceTable';
 import { LobbyScreen } from './components/LobbyScreen';
 import { PokerTable } from './components/poker/PokerTable';
+import { RouletteTable } from './components/roulette/RouletteTable';
 import {
   type DaifugoRulesConfig,
   loadDaifugoRules,
@@ -26,6 +28,7 @@ import {
   loadPlayerProfile,
   loadRoomConfig,
   MAX_TABLE_CHIPS,
+  repayDebtFromBankroll,
   saveActiveView,
   savePlayerProfile,
   saveRoomConfig,
@@ -62,7 +65,8 @@ export const App: React.FC = () => {
   const [transportVersion, setTransportVersion] = useState(0);
   const [autoVaultToast, setAutoVaultToast] = useState<{
     id: number;
-    amount: number;
+    text: string;
+    tone?: 'vault' | 'debt_clear';
   } | null>(null);
 
   const transportRef = useRef<RealtimeTransport | null>(null);
@@ -170,14 +174,27 @@ export const App: React.FC = () => {
     publishCurrentRoomState,
   ]);
 
-  const triggerAutoVaultToast = useCallback((amount: number) => {
-    if (amount <= 0) return;
-    const id = Date.now();
-    setAutoVaultToast({ id, amount });
-    window.setTimeout(() => {
-      setAutoVaultToast((prev) => (prev?.id === id ? null : prev));
-    }, 3200);
-  }, []);
+  const showToast = useCallback(
+    (text: string, tone: 'vault' | 'debt_clear' = 'vault') => {
+      const id = Date.now();
+      setAutoVaultToast({ id, text, tone });
+      window.setTimeout(() => {
+        setAutoVaultToast((prev) => (prev?.id === id ? null : prev));
+      }, 3200);
+    },
+    []
+  );
+
+  const triggerAutoVaultToast = useCallback(
+    (amount: number) => {
+      if (amount <= 0) return;
+      showToast(
+        `20,000超過分 +${amount.toLocaleString()} をVIP金庫へ自動預入！`,
+        'vault'
+      );
+    },
+    [showToast]
+  );
 
   const handleUpdateName = useCallback((name: string) => {
     setProfile((prev) => ({ ...prev, name }));
@@ -224,6 +241,45 @@ export const App: React.FC = () => {
       };
     });
   }, []);
+
+  const handleRepayDebt = useCallback(
+    (amount: number) => {
+      let paid = 0;
+      let cleared = false;
+      setProfile((prev) => {
+        const res = repayDebtFromBankroll({
+          chips: prev.chips,
+          vaultChips: prev.vaultChips,
+          totalDebt: prev.totalDebt,
+          debtCount: prev.debtCount,
+          amount,
+        });
+        paid = res.repaid;
+        cleared = res.fullyPaidOff;
+        if (res.repaid <= 0) return prev;
+        return {
+          ...prev,
+          chips: res.chips,
+          vaultChips: res.vaultChips,
+          totalDebt: res.totalDebt,
+          debtCount: res.debtCount,
+          history: appendBalanceHistory(
+            prev.history,
+            res.chips,
+            res.vaultChips,
+            'vault'
+          ),
+        };
+      });
+
+      if (cleared) {
+        showToast('🎉 借金完済！！無借金プレイヤーへ復帰しました！', 'debt_clear');
+      } else if (paid > 0) {
+        showToast(`💸 借金を ${paid.toLocaleString()} チップ返済しました！`, 'debt_clear');
+      }
+    },
+    [showToast]
+  );
 
   const handleLobbyDebtRebuy = useCallback(() => {
     setProfile((prev) => {
@@ -331,11 +387,15 @@ export const App: React.FC = () => {
       key={autoVaultToast.id}
       className="pointer-events-none fixed top-14 inset-x-0 z-50 flex justify-center px-4"
     >
-      <div className="animate-speech-pop flex items-center gap-2 px-4 py-2 rounded-2xl bg-gradient-to-r from-amber-500/95 via-yellow-400/95 to-cyan-400/95 text-slate-950 font-black text-xs shadow-[0_10px_30px_rgba(251,191,36,0.55)] border border-white">
+      <div
+        className={`animate-speech-pop flex items-center gap-2 px-4 py-2 rounded-2xl text-slate-950 font-black text-xs border border-white ${
+          autoVaultToast.tone === 'debt_clear'
+            ? 'bg-gradient-to-r from-emerald-400 via-cyan-300 to-amber-300 shadow-[0_10px_30px_rgba(16,185,129,0.55)]'
+            : 'bg-gradient-to-r from-amber-500/95 via-yellow-400/95 to-cyan-400/95 shadow-[0_10px_30px_rgba(251,191,36,0.55)]'
+        }`}
+      >
         <Landmark className="w-4 h-4 shrink-0" />
-        <span>
-          20,000超過分 +{autoVaultToast.amount.toLocaleString()} をVIP金庫へ自動預入！
-        </span>
+        <span>{autoVaultToast.text}</span>
       </div>
     </div>
   ) : null;
@@ -396,6 +456,32 @@ export const App: React.FC = () => {
     );
   }
 
+  if (view === 'roulette') {
+    return (
+      <>
+        {toastBanner}
+        <RouletteTable
+          profile={profile}
+          onExitToLobby={() => setView('lobby')}
+          onSyncBankroll={handleSyncBankroll}
+        />
+      </>
+    );
+  }
+
+  if (view === 'dice') {
+    return (
+      <>
+        {toastBanner}
+        <DiceTable
+          profile={profile}
+          onExitToLobby={() => setView('lobby')}
+          onSyncBankroll={handleSyncBankroll}
+        />
+      </>
+    );
+  }
+
   return (
     <>
       {toastBanner}
@@ -416,6 +502,7 @@ export const App: React.FC = () => {
         onJoinRoomCode={handleJoinRoomCode}
         onDepositToVault={handleDepositToVault}
         onWithdrawFromVault={handleWithdrawFromVault}
+        onRepayDebt={handleRepayDebt}
         onAccountLinked={handleAccountLinked}
         onDebtRebuy={handleLobbyDebtRebuy}
         onRealtimeConfigChanged={() => setTransportVersion((v) => v + 1)}

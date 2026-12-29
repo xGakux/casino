@@ -30,7 +30,13 @@ import {
 } from '../poker/engine';
 import { calculateRunoutEquities } from '../poker/equity';
 import { createShuffledDeck } from '../poker/deck';
-import { applyAutoVaultCap, MAX_TABLE_CHIPS } from '../../store/storage';
+import { evaluateDicePayout } from '../dice/engine';
+import { calculateRoulettePayout, getRouletteColor } from '../roulette/engine';
+import {
+  applyAutoVaultCap,
+  MAX_TABLE_CHIPS,
+  repayDebtFromBankroll,
+} from '../../store/storage';
 import type { PokerSeat } from '../../types/poker';
 
 describe('Daifugo engine', () => {
@@ -310,5 +316,68 @@ describe('20,000 Auto-Vault cap', () => {
       vaultChips: 12400,
       autoDeposited: 7400,
     });
+  });
+
+  it('repays debt from VIP Vault first, then chips, and clears debt label on full payoff', () => {
+    // Partial repayment draws from vault first
+    const step1 = repayDebtFromBankroll({
+      chips: 12000,
+      vaultChips: 4000,
+      totalDebt: 10000,
+      debtCount: 1,
+      amount: 5000,
+    });
+    expect(step1.vaultChips).toBe(0);
+    expect(step1.chips).toBe(11000);
+    expect(step1.totalDebt).toBe(5000);
+    expect(step1.debtCount).toBe(1);
+    expect(step1.fullyPaidOff).toBe(false);
+
+    // Full payoff clears totalDebt & debtCount to 0
+    const step2 = repayDebtFromBankroll({
+      chips: step1.chips,
+      vaultChips: step1.vaultChips,
+      totalDebt: step1.totalDebt,
+      debtCount: step1.debtCount,
+      amount: 5000,
+    });
+    expect(step2.chips).toBe(6000);
+    expect(step2.totalDebt).toBe(0);
+    expect(step2.debtCount).toBe(0);
+    expect(step2.fullyPaidOff).toBe(true);
+  });
+});
+
+describe('Roulette & Cyber Dice engines', () => {
+  it('pays Roulette straight-up 36x, dozens 3x, and even-money 2x accurately', () => {
+    expect(getRouletteColor(0)).toBe('green');
+    expect(getRouletteColor(7)).toBe('red');
+    expect(getRouletteColor(2)).toBe('black');
+
+    const payout = calculateRoulettePayout(
+      { red: 1000, odd: 500, dozen1: 500, straight_7: 100 },
+      7
+    );
+    // red: 2000 + odd: 1000 + dozen1: 1500 + straight_7: 3600 = 8100
+    expect(payout).toBe(8100);
+
+    // 0 loses outside bets but wins straight_0
+    expect(calculateRoulettePayout({ red: 1000, even: 1000, straight_0: 100 }, 0)).toBe(
+      3600
+    );
+  });
+
+  it('pays Cyber Dice big/small 2x, singles, any-triple 31x, and specific triple 181x', () => {
+    // 2 + 3 + 4 = 9 (small, odd, not triple)
+    const r1 = evaluateDicePayout({ small: 500, big: 500, odd: 500, single_3: 500 }, [2, 3, 4]);
+    expect(r1.payout).toBe(1000 + 0 + 1000 + 1000);
+
+    // Triple 6: small/big lose, any_triple 31x, triple_6 181x, single_6 4x
+    const r2 = evaluateDicePayout(
+      { big: 500, any_triple: 100, triple_6: 100, single_6: 100 },
+      [6, 6, 6]
+    );
+    expect(r2.isTriple).toBe(true);
+    expect(r2.payout).toBe(3100 + 18100 + 400);
   });
 });

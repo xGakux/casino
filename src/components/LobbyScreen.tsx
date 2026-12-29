@@ -59,6 +59,7 @@ interface LobbyScreenProps {
   onJoinRoomCode: (code: string) => void;
   onDepositToVault: (amount: number) => void;
   onWithdrawFromVault: (amount: number) => void;
+  onRepayDebt: (amount: number) => void;
   onAccountLinked: (record: CloudAccountRecord, isRestore: boolean) => void;
   onDebtRebuy: () => void;
   onRealtimeConfigChanged: () => void;
@@ -82,6 +83,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onJoinRoomCode,
   onDepositToVault,
   onWithdrawFromVault,
+  onRepayDebt,
   onAccountLinked,
   onDebtRebuy,
   onRealtimeConfigChanged,
@@ -161,7 +163,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 NEON LOUNGE
               </h1>
               <p className="text-[10px] text-slate-400 tracking-wider truncate">
-                4-GAME SHARED BANKROLL CASINO
+                6-GAME SHARED BANKROLL CASINO
               </p>
             </div>
           </div>
@@ -232,11 +234,19 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   {totalWealth.toLocaleString()}
                 </span>
               </div>
-              {profile.debtCount > 0 && (
-                <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-300">
-                  <ShieldAlert className="w-3 h-3" />
-                  借金 ×{profile.debtCount}
-                </span>
+              {(profile.debtCount > 0 || profile.totalDebt > 0) && (
+                <div className="mt-1 flex items-center justify-end gap-1">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-[10px] font-bold text-rose-300 tabular-nums">
+                    <ShieldAlert className="w-3 h-3" />
+                    借金 {(profile.totalDebt || profile.debtCount * DEFAULT_INITIAL_CHIPS).toLocaleString()}
+                  </span>
+                  <button
+                    onClick={() => setVaultOpen(true)}
+                    className="px-2 py-0.5 rounded-full bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/50 text-[10px] font-black text-emerald-200 active:scale-95 transition"
+                  >
+                    返済
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -614,6 +624,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         onClose={() => setVaultOpen(false)}
         onDepositToVault={onDepositToVault}
         onWithdrawFromVault={onWithdrawFromVault}
+        onRepayDebt={onRepayDebt}
       />
 
       <CloudAccountModal

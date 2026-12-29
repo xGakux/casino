@@ -4,10 +4,12 @@ import {
   ArrowUpFromLine,
   Coins,
   Landmark,
+  ShieldAlert,
   ShieldCheck,
   TrendingUp,
   X,
 } from 'lucide-react';
+import { DEFAULT_INITIAL_CHIPS } from '../store/storage';
 import { MAX_TABLE_CHIPS, type PlayerProfile } from '../types/lounge';
 import { sound } from '../utils/sound';
 
@@ -17,6 +19,7 @@ interface VaultModalProps {
   onClose: () => void;
   onDepositToVault: (amount: number) => void;
   onWithdrawFromVault: (amount: number) => void;
+  onRepayDebt: (amount: number) => void;
 }
 
 export const VaultModal: React.FC<VaultModalProps> = ({
@@ -25,10 +28,15 @@ export const VaultModal: React.FC<VaultModalProps> = ({
   onClose,
   onDepositToVault,
   onWithdrawFromVault,
+  onRepayDebt,
 }) => {
   if (!open) return null;
 
   const totalWealth = profile.chips + profile.vaultChips;
+  const effectiveDebt =
+    profile.totalDebt > 0
+      ? profile.totalDebt
+      : profile.debtCount * DEFAULT_INITIAL_CHIPS;
   const capPercent = Math.min(100, Math.round((profile.chips / MAX_TABLE_CHIPS) * 100));
   const roomToCap = Math.max(0, MAX_TABLE_CHIPS - profile.chips);
 
@@ -205,6 +213,49 @@ export const VaultModal: React.FC<VaultModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Debt Repayment Section (shown whenever player has debt) */}
+        {effectiveDebt > 0 && (
+          <div className="rounded-xl bg-rose-950/50 border border-rose-500/45 p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-rose-200 flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-rose-400" />
+                借金返済（金庫優先で充当）
+              </span>
+              <span className="text-xs font-black tabular-nums text-rose-300">
+                残高 {effectiveDebt.toLocaleString()} (×{profile.debtCount})
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[1000, 5000, 10000].map((amt) => (
+                <button
+                  key={amt}
+                  disabled={totalWealth <= 0}
+                  onClick={() => {
+                    sound.playChip();
+                    onRepayDebt(amt);
+                  }}
+                  className="py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/50 text-[10px] font-black text-rose-100 active:scale-95 transition"
+                >
+                  -{amt / 1000}K返済
+                </button>
+              ))}
+              <button
+                disabled={totalWealth < effectiveDebt}
+                onClick={() => {
+                  sound.playWin();
+                  onRepayDebt(effectiveDebt);
+                }}
+                className="py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 disabled:opacity-35 text-[10px] font-black text-slate-950 active:scale-95 transition"
+              >
+                一括完済
+              </button>
+            </div>
+            <p className="text-[9px] text-rose-200/80">
+              ※完済すると赤い「借金ラベル」が消滅し、無借金プレイヤーへ復帰します！
+            </p>
+          </div>
+        )}
 
         {/* Wealth History Neon Chart */}
         <div className="rounded-xl bg-[#060a18] border border-slate-800 p-3">
