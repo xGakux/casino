@@ -1,0 +1,18 @@
+{
+  "name": "NEON LOUNGE - Multi-Card Casino",
+  "short_name": "NEON LOUNGE",
+  "description": "スマホ最適化されたm HOLD'EM風マルチトランプゲームラウンジ（テキサスホールデム＆拡張対応）",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050814",
+  "theme_color": "#060917",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
