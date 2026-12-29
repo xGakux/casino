@@ -309,17 +309,18 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     }
 
     const targetSeatId = activeSeat.id;
+    const isMega = opponentCountRef.current > 8;
     const delay = getCpuThinkDelayMs(
       activeSeat.personality,
-      fastModeRef.current || opponentCountRef.current > 8
+      fastModeRef.current || isMega
     );
 
-    // Show thinking indicator without re-triggering this effect
+    // Pause briefly so the previous player's action/speech can be read before next CPU thinks
     const thinkStartTimer = window.setTimeout(() => {
       setState((prev) => setSeatThinking(prev, targetSeatId, true));
-    }, 40);
+    }, fastModeRef.current ? 120 : 320);
 
-    // Execute AI decision after thinking delay
+    // Execute AI decision after comfortable thinking delay
     const actTimer = window.setTimeout(() => {
       setState((prev) => {
         if (prev.activeSeatIndex === null) return prev;
@@ -354,7 +355,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     const timer = window.setTimeout(() => {
       sound.playCard();
       setState((prev) => advanceToNextStreet(prev));
-    }, fastMode ? 520 : 900);
+    }, fastMode ? 850 : 1650);
 
     return () => window.clearTimeout(timer);
   }, [state.street, state.activeSeatIndex, state.communityCards.length, fastMode]);
@@ -378,7 +379,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           startingBb: roomConfig.startingBigBlind,
         })
       );
-    }, fastMode ? 2400 : 3800);
+    }, fastMode ? 3500 : 7500);
 
     return () => window.clearTimeout(timer);
   }, [

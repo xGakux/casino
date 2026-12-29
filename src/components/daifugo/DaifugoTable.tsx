@@ -60,47 +60,50 @@ const DaifugoMiniCard: React.FC<{
   selected?: boolean;
   onClick?: () => void;
   size?: 'sm' | 'md';
-}> = ({ card, selected = false, onClick, size = 'md' }) => {
+  overlapPx?: number;
+  zIndex?: number;
+}> = ({ card, selected = false, onClick, size = 'md', overlapPx = 0, zIndex = 1 }) => {
   const red = !card.isJoker && isRedSuit(card.suit as 'hearts' | 'diamonds');
   const label = daifugoRankLabel(card);
-  const symbol = card.isJoker ? '🃏' : suitToSymbol(card.suit as 'spades' | 'hearts' | 'diamonds' | 'clubs');
+  const symbol = card.isJoker
+    ? '🃏'
+    : suitToSymbol(card.suit as 'spades' | 'hearts' | 'diamonds' | 'clubs');
 
   return (
     <button
       type="button"
       onClick={onClick}
+      style={{
+        marginLeft: overlapPx > 0 ? `-${overlapPx}px` : undefined,
+        zIndex: selected ? 40 : zIndex,
+      }}
       className={`relative select-none shrink-0 flex flex-col justify-between p-1 rounded-lg border transition-all duration-150 ${
-        size === 'sm' ? 'w-10 h-14 text-xs' : 'w-12 h-[70px] text-sm'
+        size === 'sm' ? 'w-10 h-14 text-xs' : 'w-[46px] h-[68px] text-[13px]'
       } ${
         card.isJoker
           ? 'bg-gradient-to-b from-fuchsia-950 via-indigo-950 to-slate-950 border-fuchsia-400 text-fuchsia-200 shadow-[0_0_16px_rgba(217,70,239,0.5)]'
           : 'bg-gradient-to-b from-white via-slate-50 to-slate-200 border-slate-300'
       } ${
         selected
-          ? '-translate-y-4 ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.8)] z-20'
-          : 'hover:-translate-y-1 shadow-[0_5px_12px_rgba(0,0,0,0.55)]'
+          ? '-translate-y-4 ring-2 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.85)]'
+          : 'hover:-translate-y-1 shadow-[0_4px_10px_rgba(0,0,0,0.55)]'
       }`}
     >
+      {/* Top-left rank + suit stacked clearly so overlapped cards remain 100% readable */}
       <div
-        className={`leading-none font-black text-left ${
+        className={`leading-[1.02] font-black flex flex-col items-start ${
           card.isJoker ? 'text-fuchsia-300' : red ? 'text-rose-600' : 'text-slate-900'
         }`}
       >
-        {label}
+        <span className="tracking-tighter">{label}</span>
+        <span className="text-[11px]">{symbol}</span>
       </div>
       <div
         className={`self-center leading-none ${
-          size === 'sm' ? 'text-base' : 'text-xl'
-        } ${card.isJoker ? '' : red ? 'text-rose-600' : 'text-slate-900'}`}
+          size === 'sm' ? 'text-base' : 'text-lg'
+        } opacity-90 ${card.isJoker ? '' : red ? 'text-rose-600' : 'text-slate-900'}`}
       >
         {symbol}
-      </div>
-      <div
-        className={`leading-none font-black text-[0.7em] self-end rotate-180 opacity-75 ${
-          card.isJoker ? 'text-fuchsia-300' : red ? 'text-rose-600' : 'text-slate-900'
-        }`}
-      >
-        {label}
       </div>
     </button>
   );
@@ -231,7 +234,7 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
   useEffect(() => {
     if (!cpuTurnKey || !activePlayer || !activePlayer.isCpu) return;
     const targetId = activePlayer.id;
-    const delay = fastModeRef.current ? 320 : 680 + Math.random() * 320;
+    const delay = fastModeRef.current ? 550 : 1280 + Math.random() * 420;
 
     const timer = window.setTimeout(() => {
       setState((prev) => {
@@ -585,20 +588,32 @@ export const DaifugoTable: React.FC<DaifugoTableProps> = ({
               </span>
             </div>
 
-            {/* Fan / Scrollable Hand Cards */}
-            <div className="rounded-2xl bg-[#091026]/90 border border-slate-800 px-2 pt-5 pb-2 overflow-x-auto no-scrollbar">
+            {/* No-scroll dynamic overlapped hand cards so all 13 cards fit in one screen */}
+            <div className="rounded-2xl bg-[#091026]/90 border border-slate-800 px-2 pt-5 pb-2 overflow-hidden">
               {human.hand.length > 0 ? (
-                <div className="flex items-end justify-center min-w-max gap-1 mx-auto">
-                  {human.hand.map((card) => (
-                    <DaifugoMiniCard
-                      key={card.id}
-                      card={card}
-                      selected={selectedIds.includes(card.id)}
-                      onClick={isHumanTurn ? () => toggleSelect(card.id) : undefined}
-                      size="md"
-                    />
-                  ))}
-                </div>
+                (() => {
+                  const n = human.hand.length;
+                  const cardWidth = 46;
+                  const maxRowWidth = 344;
+                  const idealSpacing = n <= 1 ? cardWidth : (maxRowWidth - cardWidth) / (n - 1);
+                  const step = Math.min(cardWidth + 3, Math.max(18, idealSpacing));
+                  const overlapPx = Math.max(0, Math.round(cardWidth - step));
+                  return (
+                    <div className="flex items-end justify-center w-full">
+                      {human.hand.map((card, idx) => (
+                        <DaifugoMiniCard
+                          key={card.id}
+                          card={card}
+                          selected={selectedIds.includes(card.id)}
+                          onClick={isHumanTurn ? () => toggleSelect(card.id) : undefined}
+                          size="md"
+                          overlapPx={idx === 0 ? 0 : overlapPx}
+                          zIndex={idx + 1}
+                        />
+                      ))}
+                    </div>
+                  );
+                })()
               ) : (
                 <p className="text-center text-xs text-slate-400 py-4 font-bold">
                   {human.finishRank ? '🎉 上がり済み！' : 'カード配布待機中'}

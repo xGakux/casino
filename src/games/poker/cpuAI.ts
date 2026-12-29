@@ -184,23 +184,24 @@ export function decideCpuAction(
 }
 
 /**
- * Returns a natural thinking duration in milliseconds tailored to personality.
+ * Returns a comfortable m HOLD'EM-style thinking duration in milliseconds
+ * so players can comfortably follow each CPU's action, bet, and speech bubble.
  */
 export function getCpuThinkDelayMs(personality?: PersonalityType, fastMode = false): number {
   const base = (() => {
     switch (personality) {
       case 'chaos':
-        return 420 + Math.random() * 380;
+        return 1150 + Math.random() * 450;
       case 'calling_station':
-        return 500 + Math.random() * 400;
+        return 1250 + Math.random() * 450;
       case 'bluffer':
-        return 600 + Math.random() * 500;
+        return 1400 + Math.random() * 500;
       case 'tight':
-        return 650 + Math.random() * 550;
+        return 1450 + Math.random() * 550;
       case 'balanced':
       default:
-        return 700 + Math.random() * 600;
+        return 1500 + Math.random() * 550;
     }
   })();
-  return Math.round(fastMode ? base * 0.45 : base);
+  return Math.round(fastMode ? base * 0.48 : base);
 }
